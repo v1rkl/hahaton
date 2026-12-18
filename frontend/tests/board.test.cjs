@@ -50,3 +50,74 @@ test('only the matching operation can mark an agent as running',()=>{
   assert.deepEqual(eventState(second,11,true),{current:true,status:'running'});
   assert.deepEqual(eventState({...second,status:'done'},null,true),{current:false,status:'done'});
 });
+
+test('the first review and the results board share one state across polls',()=>{
+  const { boardView } = require('../ui/board.js');
+  const t = {file_count:0, run_id:'r', facts:[], summary:{}};
+  const view=(active=null)=>boardView(t,'github',true,active,[]);
+  assert.equal(view().setup,true);
+  assert.equal(view().coverage,'');
+  assert.equal(view({tab:'github',action:'load'}).phase,'load');
+  t.rev='a';
+  assert.equal(view().setup,false);
+  assert.equal(view().phase,'empty');
+  assert.equal(view().coverage,'0 files');
+  t.file_count=5;
+  assert.equal(view().phase,'loaded');
+  t.summary.read=0;
+  t.partial=true;
+  assert.equal(view().phase,'unread');
+  assert.match(view().coverage,/0\/5 files read · Partial coverage/);
+  t.summary.read=2;
+  assert.equal(view().phase,'checked');
+  t.code='unavailable';
+  assert.equal(view({tab:'web3',action:'run'}).phase,'error');
+  t.facts=[{id:'one'}];
+  assert.ok(view().warning);
+  assert.equal(view().setup,false);
+  t.facts=[]; t.code='cancelled';
+  assert.equal(view().phase,'cancelled');
+});
+test('reviewers and matching activity retain the board without inventing scope',()=>{
+  const { boardView } = require('../ui/board.js');
+  const t={run_id:'r',facts:[],summary:{},file_count:0};
+  assert.equal(boardView(t,'github',false,null,[]).setup,false);
+  const old=[{tab:'web3',run_id:'x'},{tab:'github',run_id:'r'}];
+  assert.equal(boardView(t,'web3',true,null,old).setup,true);
+  const events=[...old,{tab:'web3',run_id:'r'}];
+  assert.equal(boardView(t,'web3',true,null,events).setup,false);
+  t.summary.linkable=true;t.rev='tx';
+  const w=boardView(t,'web3',true,null,[]);
+  assert.equal(w.phase,'fuji');
+  assert.equal(w.coverage,'');
+});
+
+test('review reports identify known findings and keep unmatched IDs',()=>{
+  const { comparisonIds } = require('../ui/board.js');
+  const facts=[{id:'one',rule:'LOG-DATA'},{id:'two',rule:'LOG-DATA'}];
+  assert.equal(comparisonIds([{id:'two'},'another'],facts),'LOG-DATA (two), another');
+  assert.equal(comparisonIds([],facts),'none');
+  assert.equal(comparisonIds(null,facts),'—');
+});
+
+test('a positive read count takes precedence over a missing or inconsistent total',()=>{
+  const { boardView } = require('../ui/board.js');
+  const t={rev:'a',facts:[],summary:{read:3}};
+  for (const file_count of [undefined,0,2]) {
+    const view=boardView({...t,file_count},'github',true,null,[]);
+    assert.equal(view.phase,'checked');
+    assert.equal(view.coverage,'3 files read');
+  }
+});
+
+test('a later review request can keep Fuji evidence outstanding after a passing test',()=>{
+  const { needsFuji } = require('../ui/board.js');
+  const pending=(status,passed)=>needsFuji({review:{status},check:{passed}});
+  assert.ok(pending('fuji',false));
+  for (const status of ['retest','changes']) {
+    assert.ok(pending(status,true));
+    assert.ok(!pending(status,false));
+  }
+  assert.ok(!pending('pending',true));
+  assert.ok(!pending('accepted',true));
+});

@@ -19,7 +19,7 @@ With uv, use `uv venv --python 3.12`, activate that environment and run `uv pip 
 
 **TEST DATA** marks synthetic results. The sample uses a placeholder repository, a scripted voice draft and a sample diff. It never fetches the repository, records audio, contacts Grok or queries a chain. Use **Share** to try review offline. **Invite** is a separate, optional network action.
 
-1. Leave the sample URL in place, check **I have permission** for the simulation and choose **Load**. Inspect the revision and skipped files. Enter a task or click **English · Mazed**, edit the draft and click **Run**.
+1. Leave the sample URL in place, check **I have permission** for the simulation and choose **Load repository**. Inspect the revision and skipped files. You can enter an optional task before loading or edit it afterward. **English · Mazed** fills the task field with a draft. Click **Run** to start the check.
 2. Select **LOG-DATA** to see a source line. **ALERT-PATH** has advice only. Choose **Propose local fix** or use **Preview for Grok**, inspect the fields, opt in, then **Analyze** and **Propose fix**.
 3. Choose **Recheck** to see which IDs remain. In solo mode, **Accept** enables **Save .diff**. Select a new filename. The app writes a separate patch and leaves the source untouched.
 4. Choose **Share** to open a local reviewer window. Request **Retest** there. Recheck in the owner window, accept the current evidence in the reviewer window and save as the owner. Closing the reviewer revokes approval. Share again to resume review.

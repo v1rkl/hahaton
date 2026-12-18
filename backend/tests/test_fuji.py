@@ -281,3 +281,24 @@ def test_missing_or_modified_fixture_never_falls_back_to_network(monkeypatch, tm
     result = run()
     assert not result["ok"] and result["code"] == "needs_review"
     assert str(tmp_path) not in str(result)
+
+
+@pytest.mark.parametrize("substitution", ["block_hash", "recipient", "sender", "transaction_index"])
+def test_snapshot_identity_is_checked_even_when_all_log_and_call_keys_agree(raw, substitution):
+    receipt = raw["receipt"]
+    logs = receipt["logs"]
+    if substitution == "recipient":
+        for i in (10, 20):
+            logs[i]["topics"][2] = "0x" + "0" * 24 + EMITTER[2:]
+        for call in raw["hasRole"][:2]:
+            call["account"] = EMITTER
+    elif substitution == "sender":
+        logs[19]["topics"][3] = ZERO
+    else:
+        key, value = (
+            ("blockHash", ZERO) if substitution == "block_hash" else ("transactionIndex", "0x3")
+        )
+        for entry in [receipt, *logs]:
+            entry[key] = value
+    info = fuji.interpret(raw, TX)
+    assert not info["linkable"] and info["message"]

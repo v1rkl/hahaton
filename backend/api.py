@@ -8,12 +8,13 @@ from threading import Event, Lock
 
 import httpx
 
-from . import fuji, github, grok, solidity, source, verify, voice
+from . import fuji, github, grok, replay, solidity, source, verify, voice
 
 _ROLES = {
     "preview": "Analyst",
     "analyze": "Analyst",
     "propose": "Engineer",
+    "link": "Verifier",
     "recheck": "Verifier",
     "export": "Verifier",
 }
@@ -37,7 +38,30 @@ class _Review:
     preview: dict | None = None
     analyzed: bool = False
     patch: verify.Patch | None = None
-    verified: verify.Key | None = None
+    link: replay.Link | None = None
+    verified: tuple[verify.Key, replay.LinkKey | None] | None = None
+
+    def set_link(self, link: replay.Link | None) -> None:
+        self.link = link
+        self.verified = None
+        self.preview, self.analyzed = None, False
+
+    def attach(self, payload: dict, web: _Web3 | None) -> dict:
+        """Check the current private snapshots under the engine lock."""
+        rev = self.project.rev
+        if not web or payload.get("project_rev") != rev or payload.get("tx_rev") != web.rev:
+            return _failure("needs_review", rev, "Select both current revisions.")
+        if not web.summary.get("linkable") or web.summary.get("tx") != web.rev:
+            return _failure("needs_review", rev, "Check the Fuji evidence first.")
+        fields = self.scan.summary["fields"]
+        if not fields or fields["v1"] != "new_role" or fields["v2"] not in verify.PATHS:
+            return _failure("unsupported", rev, "Check the project's ROLE_FIELDS mapping.")
+        if self.patch and not any(
+            f["id"] == self.patch.key[1] and f["rule"] == "ALERT-PATH" for f in self.scan.facts
+        ):
+            return _failure("unsupported", rev, "Select an ALERT-PATH fix to check with Fuji.")
+        self.set_link(replay.Link.from_fuji(rev, web.summary))
+        return {"ok": True, "code": "done", "rev": rev, "data": self.link.report(fields)}
 
     def begin(self, action: str, payload: dict) -> dict | None:
         """Invalidate superseded permissions before releasing the engine lock."""
@@ -51,7 +75,7 @@ class _Review:
                 return _failure("needs_review", rev, "Select the current patch.")
             if action == "recheck":
                 self.verified = None
-            elif self.verified != key:
+            elif self.verified != (key, self.link.key if self.link else None):
                 return _failure("needs_review", rev, "Recheck the current patch before export.")
             return None
 
@@ -94,6 +118,9 @@ class _Review:
             self.preview = grok.safe_payload(
                 fact, self.scan.summary, payload.get("text"), self.project.files.keys()
             )
+            if self.link and fact["rule"] == "ALERT-PATH":
+                self.preview["fuji"] = self.link.explanation
+                self.preview["actual"] = self.link.report(self.scan.summary["fields"])["actual"]
             return {"safe_payload": deepcopy(self.preview)}
         if action == "analyze":
             data = grok.request("Analyst", self.preview, cancelled, transport)
@@ -108,6 +135,8 @@ class _Review:
                 choice, value = answer["action"], answer["value"]
             span = self.scan.spans[fact["id"]]
             self.patch = verify.propose(self.project, fact, span, choice, value)
+            if self.link and fact["rule"] != "ALERT-PATH":
+                self.set_link(None)
             return {
                 "id": fact["id"],
                 "digest": self.patch.key[2],
@@ -115,9 +144,15 @@ class _Review:
                 "source": "Local rule" if local else "Grok",
             }
         if action == "recheck":
-            verdict = verify.recheck(self.project, self.scan, self.patch, cancelled)
+            verdict = verify.recheck(
+                self.project,
+                self.scan,
+                self.patch,
+                cancelled,
+                extra=self.link.extra if self.link else (),
+            )
             if verdict["passed"]:
-                self.verified = self.patch.key
+                self.verified = self.patch.key, self.link.key if self.link else None
             return verdict
         if action == "export":
             return {"patch_bytes": self.patch.patch_bytes}
@@ -146,10 +181,8 @@ class Engine:
         if cancel.is_set():
             return _failure("cancelled", rev, "Операция отменена.")
         mode = payload.get("mode")
-        web3 = action == "run" and mode in ("solidity", "recorded")
-        if action == "link" or (
-            action == "run" and not web3 and mode not in ("github", "local_project")
-        ):
+        web3 = action == "run" and mode in ("solidity", "recorded", "fuji")
+        if action == "run" and not web3 and mode not in ("github", "local_project"):
             return _failure("unavailable", rev, "Действие пока недоступно.")
         if action not in ("load", "run", "dictate") and action not in _ROLES:
             return _failure("unsupported", rev, "Неизвестное действие.")
@@ -229,31 +262,52 @@ class Engine:
                 self._review = _Review(payload["run_id"], project, result)
         return {"ok": True, "code": "done", "rev": project.rev, "data": data}
 
+    def _replace_web3(self, web: _Web3 | None, cancelled: github.Cancelled) -> None:
+        with self._lock:
+            if cancelled():
+                raise source.ScanCancelled
+            if self._review and self._review.link:
+                self._review.set_link(None)
+            self._web3 = web
+
     async def _run_web3(self, payload: dict, emit: Callable, cancelled: github.Cancelled) -> dict:
-        recorded = payload["mode"] == "recorded"
+        mode = payload["mode"]
+        action, target = {
+            "recorded": ("interpret", "Recorded Fuji"),
+            "fuji": ("read", "Live Fuji"),
+            "solidity": ("parse", "Solidity"),
+        }[mode]
         event = {
             "agent": "Web3",
-            "action": "interpret" if recorded else "parse",
-            "target": "Recorded Fuji" if recorded else "Solidity",
+            "action": action,
+            "target": target,
             "total": 1,
         }
         emit(event | {"status": "running", "done": 0})
         if cancelled():
             raise source.ScanCancelled
         try:
-            if recorded:
+            if mode == "fuji":
+                rev, summary = await asyncio.to_thread(
+                    fuji.live, payload.get("tx"), cancelled, self._transport
+                )
+                result = source.Scan(summary, [])
+            elif mode == "recorded":
                 rev = fuji.TX
                 result = source.Scan(await asyncio.to_thread(fuji.recorded), [])
             else:
                 rev, result = await asyncio.to_thread(
                     solidity.scan, payload.get("name"), payload.get("body"), cancelled
                 )
-        except (ValueError, OSError):
-            if cancelled():
-                raise source.ScanCancelled
+        except (ValueError, OSError, fuji.Unavailable) as exc:
+            self._replace_web3(None, cancelled)
+            if mode == "fuji":
+                if isinstance(exc, fuji.InvalidReceipt):
+                    return _failure("needs_review", payload["rev"], str(exc))
+                return _failure("unavailable", payload["rev"], "Fuji RPC unavailable.")
             message = (
                 "Проверьте сохранённую запись Fuji."
-                if recorded
+                if mode == "recorded"
                 else "Проверьте синтаксис и формат .sol (UTF-8, до 256 КиБ)."
             )
             return _failure("needs_review", payload["rev"], message)
@@ -266,10 +320,7 @@ class Engine:
             "summary": deepcopy(result.summary),
             "skipped": result.skipped,
         }
-        with self._lock:
-            if cancelled():
-                raise source.ScanCancelled
-            self._web3 = _Web3(rev, result.summary)
+        self._replace_web3(_Web3(rev, result.summary), cancelled)
         return {"ok": True, "code": "done", "rev": rev, "data": data}
 
     async def _card(
@@ -285,6 +336,8 @@ class Engine:
                 return _failure("unavailable", rev, "Run a project check first.")
             if rev != run.project.rev or payload["run_id"] != run.run_id:
                 return _failure("needs_review", rev, "Select a finding from the current revision.")
+            if action == "link":
+                return run.attach(payload, self._web3)
             fact = next((f for f in run.scan.facts if f["id"] == finding), None)
             if not fact:
                 return _failure("needs_review", rev, "Select a current finding.")

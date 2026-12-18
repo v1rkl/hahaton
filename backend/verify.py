@@ -111,7 +111,7 @@ def recheck(
     patch: Patch,
     cancel: Cancelled,
     *,
-    extra: tuple[tuple[dict, int], ...] = (),
+    extra: replay.Cases = (),
 ) -> dict:
     """Extra cases must come from verified Python evidence, never the UI or model."""
     _, finding, _ = patch.key
@@ -128,14 +128,17 @@ def recheck(
     if any(f["id"] == finding and f["rule"] == "LOG-DATA" for f in scan.facts):
         before, expected = [1], [0]
         after = [int(any(s[:3] == ("LOG-DATA", span.file, span.start) for s in remaining))]
+        correct = after == expected
     else:
-        events = tuple(event for event, _ in extra)
-        before = replay.simulate(scan.summary["fields"], events)
+        targets = replay.targets(extra)
+        original = replay.decisions(scan.summary["fields"], extra)
         fields = checked.summary["fields"]
-        after = replay.simulate(fields, events) if fields else None
-        expected = [*replay.EXPECTED, *(want for _, want in extra)]
+        changed = replay.decisions(fields, extra) if fields else None
+        correct = changed == targets
+        before, expected = list(original.values()), list(targets.values())
+        after = list(changed.values()) if changed else None
     return {
-        "passed": intact and after == expected,
+        "passed": intact and correct,
         "before": before,
         "after": after,
         "expected": expected,

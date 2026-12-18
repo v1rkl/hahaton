@@ -3,6 +3,7 @@
 import ast
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 _RECIPIENT = {"v1": "new_role", "v2": "subject.role"}
 _CASES = (
@@ -97,6 +98,61 @@ def simulate(fields: dict[str, str], extra: tuple[dict, ...] = ()) -> list[int]:
 
 # Hand-labelled recipient outcomes in _CASES order, independent of the path evaluator.
 EXPECTED = [1, 1, 0, 0]
+
+type Cases = tuple[tuple[dict, int], ...]
+type LinkKey = tuple[str, str, str]
+
+
+@dataclass(frozen=True)
+class Link:
+    """Private evidence for one project, transaction and receipt block."""
+
+    key: LinkKey
+    extra: Cases
+    explanation: str
+
+    @classmethod
+    def from_fuji(cls, project_rev: str, summary: dict) -> "Link":
+        # Only interpret() can establish the identities and order of E, F and G.
+        rows = summary["rows"]
+        key = project_rev, summary["tx"], summary["block_hash"]
+        cases = []
+        for row in rows:
+            # Model the recipient at block close. A revoke is never a promotion.
+            active = row["event"] == "RoleGranted" and row["at_block"] and row["revoked_by"] is None
+            event = {
+                "version": "v2",
+                "index": row["index"],
+                "subject": {"role": "admin" if active else "none"},
+            }
+            cases.append((event, int(row["notify"])))
+        first, second, revoke = rows
+        explanation = (
+            f"{summary['source']} Fuji. E (#{first['index']}) was revoked by G (#{revoke['index']}) "
+            f"in the same transaction. Only F (#{second['index']}) kept the admin role at block "
+            "close. Only F requires an alert. Check the v2 recipient."
+        )
+        return cls(key, tuple(cases), explanation)
+
+    def report(self, fields: dict[str, str]) -> dict:
+        return {
+            "indices": [event["index"] for event, _ in self.extra],
+            "expected": list(targets(self.extra).values()),
+            "actual": list(decisions(fields, self.extra).values()),
+        }
+
+
+def targets(extra: Cases) -> dict[str, int]:
+    """A-D are hand-labelled. E-G come only from the contract observations."""
+    expected = dict(zip("ABCD", EXPECTED, strict=True))
+    expected.update((label, want) for label, (_, want) in zip("EFG", extra))
+    return expected
+
+
+def decisions(fields: dict[str, str], extra: Cases) -> dict[str, int]:
+    events = tuple(event for event, _ in extra)
+    labels = "ABCDEFG"[: len(_CASES) + len(events)]
+    return dict(zip(labels, simulate(fields, events), strict=True))
 
 
 def mismatches(actual: list[int]) -> set[str]:

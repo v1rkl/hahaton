@@ -11,6 +11,7 @@ from . import verify
 from .github import Cancelled
 
 _URL = "https://api.grok.com/v1/responses"
+_CREDENTIALS = ("XAI_API_KEY", "MAZED_API_KEY", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 _SECRET = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY|\b(?:xai-|sk-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-)[\w-]+"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
@@ -21,8 +22,9 @@ _SECRET = re.compile(
 )
 # Reject obvious pasted source, paths, audio and raw log records in the question.
 _PASTE = re.compile(
-    r"[\x00-\x1f\x7f\ud800-\udfff{}\x60]|(?:^|\s)(?:[~.]?/|[a-z]:\\)\S+"
+    r"[\x00-\x1f\x7f\ud800-\udfff{}\x60]|(?<!\w)(?:~|\.{1,2}|[a-z]:)?[/\\]\S+"
     r"|\.env\b|\b[\w.-]+\.(?:pyi?|[cm]?[jt]sx?|sol|jsonl?|log|ya?ml|txt|pem)\b"
+    r"|\bfrom\s+[\w.]+\s+import\s+|^\s*import\s+[\w.]+(?:\s+as\s+\w+)?\s*$"
     r"|\b(?:print|logger\.\w+|console\.\w+)\s*\(|\b(?:class|def|function)\s+\w+\s*[(:]"
     r"|\b(?:var|const|let)\s+\w+\s*=|\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d"
     r"|\bdata:audio/|\b(?:UklGR|T2dnUw|SUQz|ZkxhQw)[A-Za-z0-9+/=]{12,}",
@@ -54,8 +56,9 @@ class GrokError(Exception):
 
 
 def _sensitive(text: str) -> bool:
-    key = os.getenv("XAI_API_KEY")
-    return bool(_SECRET.search(text) or (key and key in text))
+    return bool(_SECRET.search(text)) or any(
+        value in text for name in _CREDENTIALS if (value := os.getenv(name))
+    )
 
 
 def safe_payload(fact: dict, summary: dict, text: str, filenames: Iterable[str]) -> dict:
@@ -149,6 +152,9 @@ def request(
     key = os.getenv("XAI_API_KEY")
     if not key or not key.isascii() or not key.isprintable() or not key.strip():
         raise GrokError("unavailable", "Grok is not configured. You can choose Local rule.")
+    # Credentials may have changed since preview, including between the two roles.
+    if _sensitive(safe["text"]):
+        raise GrokError("needs_review", "Remove credentials and preview the question again.")
     tool = _tool(role, safe["id"])
     body = {
         "model": "grok-4.7",

@@ -193,10 +193,21 @@ class Engine:
 
         # A previous worker may still be unwinding when the next operation starts.
         token = object()
+        run = None
         with self._lock:
             project = self._projects.get("github")
             if action == "run" and mode == "github" and (project is None or rev != project.rev):
                 return _failure("needs_review", rev, "Загрузите нужную ревизию GitHub.")
+            # Reject a stale card before it can supersede an in-flight operation.
+            if action in _ROLES:
+                payload = payload.copy()
+                run = self._review
+                if run is None:
+                    return _failure("unavailable", rev, "Run a project check first.")
+                if rev != run.project.rev or payload["run_id"] != run.run_id:
+                    return _failure(
+                        "needs_review", rev, "Select a finding from the current revision."
+                    )
             self._current_operation = token
 
         def cancelled() -> bool:
@@ -205,8 +216,8 @@ class Engine:
         try:
             if web3:
                 return await self._run_web3(payload, emit, cancelled)
-            if action in _ROLES:
-                return await self._card(action, payload, emit, cancelled)
+            if run is not None:
+                return await self._card(run, action, payload, emit, cancelled)
             if action == "dictate":
                 text = await voice.dictate(cancelled)
             elif action == "load":
@@ -324,26 +335,27 @@ class Engine:
         return {"ok": True, "code": "done", "rev": rev, "data": data}
 
     async def _card(
-        self, action: str, payload: dict, emit: Callable, cancelled: github.Cancelled
+        self, run: _Review, action: str, payload: dict, emit: Callable, cancelled: github.Cancelled
     ) -> dict:
-        payload = payload.copy()
         rev, finding = payload["rev"], payload.get("id")
         with self._lock:
             if cancelled():
                 raise source.ScanCancelled
-            run = self._review
-            if run is None:
-                return _failure("unavailable", rev, "Run a project check first.")
-            if rev != run.project.rev or payload["run_id"] != run.run_id:
-                return _failure("needs_review", rev, "Select a finding from the current revision.")
             if action == "link":
                 return run.attach(payload, self._web3)
             fact = next((f for f in run.scan.facts if f["id"] == finding), None)
             if not fact:
                 return _failure("needs_review", rev, "Select a current finding.")
-            if error := run.begin(action, payload):
-                return error
+            linked_patch = run.link is not None and run.patch is not None
+            error = run.begin(action, payload)
             candidate = replace(run)
+            # The bridge unlinks on replacement, even if the new proposal fails.
+            # Only this in-flight Engineer call may still use the approved preview.
+            unlink = linked_patch and run.patch is None
+            if unlink:
+                run.set_link(None)
+            if error:
+                return error
 
         event = {"agent": _ROLES[action], "action": action, "target": fact["rule"], "total": 1}
         emit(event | {"status": "running", "done": 0})
@@ -353,6 +365,8 @@ class Engine:
             data = await asyncio.to_thread(
                 candidate.perform, action, payload, fact, cancelled, self._transport
             )
+            if unlink:
+                candidate.set_link(None)
         except (grok.GrokError, verify.NoPatch) as exc:
             if cancelled():
                 raise source.ScanCancelled

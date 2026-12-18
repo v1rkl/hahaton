@@ -4,3 +4,7 @@ tree-sitter==0.27.0
 tree-sitter-javascript==0.25.0
 tree-sitter-typescript==0.23.2
 tree-sitter-solidity==1.2.13
+livekit==1.2.1
+livekit-api==2.0.1
+livekit-agents==1.9.5
+livekit-plugins-mazed @ https://percept.mazed.ai/downloads/livekit_plugins_mazed-0.1.0-py3-none-any.whl#sha256=ac95d254666d15746f14b823b93ef42444cb1b7adbb304ae748e2856721d638a

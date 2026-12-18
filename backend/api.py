@@ -6,9 +6,9 @@ from threading import Event, Lock
 
 import httpx
 
-from . import github, source
+from . import github, source, voice
 
-_PENDING = {"dictate", "preview", "analyze", "propose", "link", "recheck", "export"}
+_PENDING = {"preview", "analyze", "propose", "link", "recheck", "export"}
 
 
 def _failure(code: str, rev: str, message: str) -> dict:
@@ -33,9 +33,9 @@ class Engine:
         mode = payload.get("mode")
         if action in _PENDING or (action == "run" and mode not in ("github", "local_project")):
             return _failure("unavailable", rev, "Действие пока недоступно.")
-        if action not in ("load", "run"):
+        if action not in ("load", "run", "dictate"):
             return _failure("unsupported", rev, "Неизвестное действие.")
-        if payload["tab"] != "github":
+        if action != "dictate" and payload["tab"] != "github":
             return _failure("needs_review", rev, "Выберите вкладку GitHub.")
 
         # A previous worker may still be unwinding when the next operation starts.
@@ -50,7 +50,9 @@ class Engine:
             return cancel.is_set() or self._current_operation is not token
 
         try:
-            if action == "load":
+            if action == "dictate":
+                text = await voice.dictate(cancelled)
+            elif action == "load":
                 project = await asyncio.to_thread(
                     github.load,
                     payload.get("url"),
@@ -82,6 +84,12 @@ class Engine:
         with self._lock:
             if cancelled():
                 return _failure("cancelled", rev, "Операция отменена.")
+            if action == "dictate":
+                if not text:
+                    return _failure(
+                        "unavailable", rev, "Dictation unavailable. Type your task instead."
+                    )
+                return {"ok": True, "code": "done", "rev": rev, "data": {"text": text}}
             if action == "load":
                 self._projects["github"] = project
                 self._spans.pop("github", None)

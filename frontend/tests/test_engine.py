@@ -105,6 +105,22 @@ def test_replacement_requires_fresh_preview_and_approval(owner):
     assert checked["review"]["can_accept"] and not checked["review"]["can_export"]
 
 
+def test_parse_error_marks_coverage_until_new_project(owner):
+    from backend.tests.test_github import GitHub, URL, archive
+
+    api, session = owner
+    github = GitHub()
+    github.zip = archive([("project/broken.py", b"def broken(")])
+    session.engine = github.engine  # Real Engine, in-memory HTTP responses.
+    loaded = execute(api, "load", url=URL, authorized=True)
+    assert not loaded["partial"]
+    scanned = execute(api, "run", mode="github", url=URL, authorized=True, rev=loaded["rev"], text="")
+    assert scanned["summary"]["read"] == 0 and scanned["partial"]
+    assert scanned["skipped"] == [{"file": "broken.py", "reason": "Parse error"}]
+    local = execute(api, "run", mode="local_project", text="")
+    assert not local["partial"]
+
+
 def test_voice_provider_result_stays_a_draft(owner, monkeypatch):
     from backend import voice
 

@@ -451,6 +451,7 @@ def _apply(s, tab, op, payload, data, rev):
         if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
             raise ValueError
         tab.rev, tab.facts, tab.summary = rev, facts, summary
+        tab.partial = tab.partial or summary.get("partial") is True
         tab.skipped = data.get("skipped", tab.skipped)
         if ids:
             tab.selected = ids[0]

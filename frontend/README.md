@@ -32,6 +32,16 @@ Open [AEGIS](http://127.0.0.1:8787/) on the same machine. **Open dashboard** ope
 - Browser Back, Forward and the AEGIS logo preserve the two workspaces. Refresh uses a session key in `sessionStorage` and requires fresh repository permission and model consent. Private tab notes are held in page memory. With `XAI_API_KEY` configured, the field becomes an optional Grok task and you can preview the payload before consenting. The local example and recording need no keys.
 - The server holds up to eight in-memory sessions. An idle session expires after 30 minutes without an action, once any operation finishes. Save approved downloads before closing the session or stopping the server.
 
+### Reading the dashboard
+
+Open **Help → Review guide** in the browser for the walkthrough and priority legend. Press Escape to return. The dashboard uses an explicit severity when present. Otherwise it estimates review priority from the rule. High covers LOG-DATA and ALERT-PATH, Medium covers CONFIG, and Low covers LOG-SAMPLE. Other rules, including SOL-AUDIT, are unrated unless the Engine supplies severity. These labels help order a review. They do not measure exploitability or change an assigned priority.
+
+The spinning icon means a request is pending. Recheck reports the result of the new check. The approval toast confirms the current revision, and the download checkmark indicates that the patch was handed to your browser. The browser controls the final save. Motion follows your system’s reduced motion preference.
+
+### Interface assets
+
+The UI works offline with no font or script CDN. The inline icons come from [Lucide](https://lucide.dev/icons/) 1.8.0 with [ISC and MIT notices](LUCIDE-LICENSE.txt). The landing headline uses outlines of [Manrope](https://github.com/google/fonts/tree/main/ofl/manrope) at weight 735 with [SIL OFL 1.1](MANROPE-OFL.txt). The heading text remains in the accessibility tree. Other typography uses the system stack.
+
 ## Try the desktop demo
 
 Use a graphical desktop with Python 3.12. The commands below target macOS and a POSIX shell. Linux needs a supported pywebview GUI backend such as GTK with PyGObject and WebKitGTK. Run module commands from the repository root.

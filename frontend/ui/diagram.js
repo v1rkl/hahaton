@@ -81,6 +81,8 @@ function filterGraphic() {
     <g stroke="#1036ff" stroke-width="3" stroke-linecap="round" fill="none">
       <path id="aegis-files" d="M86 314C163 314 152 334 218 334L372 330 481 332H699"/>
       <path id="aegis-chain" d="M86 418C165 418 157 398 225 398H372L481 414H699"/>
+      <path class="trace trace-project" pathLength="1" d="M86 314C163 314 152 334 218 334L372 330 481 332H699"/>
+      <path class="trace trace-chain" pathLength="1" d="M86 418C165 418 157 398 225 398H372L481 414H699"/>
       <path d="M691 324l8 8-8 8M691 406l8 8-8 8"/>
       <path stroke="#7484a1" d="M86 204C125 204 140 203 161 215"/>
       <path stroke="url(#aegis-reject)" stroke-width="4" stroke-dasharray="1 9"

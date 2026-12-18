@@ -101,6 +101,71 @@ function checkReport(test,facts) {
   return `${label} · Before: ${names(test.before)}  /  Remaining: ${names(test.after)}  /  Expected: ${names(test.expected)}`;
 }
 
+// A dispatch can finish between two polls, without ever producing an event.
+// Match the bridge's generation changes as well as the expected result.
+function actionOutcome(request, snapshot) {
+  const {tab,action,run,selected,key,generation,op} = request;
+  const t = snapshot.tabs[tab], active = snapshot.active;
+  const freshRun = action==='load' || action==='run';
+  const verifying = action==='recheck' || action==='link';
+  const review = t?.review, nextKey = review?.key;
+  if (!Number.isInteger(t?.generation)) return 'clear';
+  if (t.generation < generation || (freshRun && t.generation===generation)) return 'pending';
+  if (action==='select') {
+    return t.run_id===run && t.selected===request.id && t.generation===generation+1 ? 'success':'clear';
+  }
+  if (action!=='choose' && t.run_id!==run) return 'clear';
+  if (!freshRun && action!=='choose' && (t.selected!==selected || t.rev!==request.rev)) return 'clear';
+  const samePatch = key?.digest && key.run_id===run && key.id===selected &&
+    nextKey?.run_id===run && nextKey.id===selected && nextKey.digest===key.digest &&
+    t.proposal?.digest===key.digest && t.proposal.id===selected;
+  if (action==='review') {
+    // Review commands are synchronous. Approval leaves generation and tab.code unchanged.
+    if (op==='accept') return !active && samePatch && t.generation===generation &&
+      key.evidence_version===nextKey.evidence_version && review.status==='accepted' &&
+      t.check?.passed===true && !t.link_pending && (snapshot.role!=='owner' || review.can_export===true)
+      ? 'success':'clear';
+    const confirmed = op==='assign' ? review?.assignee===request.value :
+      op==='priority' ? review?.priority===request.value : review?.status===op;
+    return confirmed ? 'success':'clear';
+  }
+  // Load/run replace the tab. Propose, recheck and link invalidate evidence before
+  // starting. Every worker advances generation once more when it settles.
+  const start = generation + Number(freshRun || verifying || action==='propose');
+  if (active) {
+    const chained = action==='link' && active.action==='recheck';
+    if (active.tab!==tab || active.run_id!==run || (!chained && active.action!==action) ||
+        t.generation!==start+(chained?2:0)) return 'clear';
+    // A linked recheck takes the next consecutive operation under the same lock.
+    if (Number.isInteger(active.operation)) {
+      const operation = active.operation - Number(chained);
+      if (request.operation!=null && request.operation!==operation) return 'clear';
+      request.operation = operation;
+    }
+    return 'pending';
+  }
+  if (t.generation<=start || t.code==='started') return 'pending';
+  if (t.code==='cancelled') return 'clear';
+  if (t.code!=='done') return 'error';
+  if (t.generation!==start+(action==='link'?3:1)) return 'clear';
+  if (verifying) {
+    // Both invalidate() and checked() advance the evidence version, and
+    // attaching Fuji evidence first invalidates it one additional time.
+    if (!samePatch || nextKey.evidence_version!==key.evidence_version+(action==='link'?3:2) ||
+        t.link_pending || (action==='link' && !t.link)) return 'clear';
+    return t.check?.passed===true ? 'success':'error';
+  }
+  if (action==='export') return samePatch && key.evidence_version===nextKey.evidence_version &&
+    review.can_export && t.message==='Patch saved.' ? 'success':'clear';
+  if (freshRun) return t.rev && t.mode===request.mode ? 'success':'clear';
+  if (action==='choose') return !t.run_id && t.mode==='solidity' && t.filename &&
+    (!request.name || t.filename===request.name) ? 'success':'clear';
+  if (action==='propose') return t.proposal?.id===selected && t.proposal.digest &&
+    t.provider===request.provider ? 'success':'clear';
+  if ((action==='preview' && !t.preview) || (action==='analyze' && t.analysis?.id!==selected)) return 'clear';
+  return 'success';
+}
+
 function startBoard(api, browser = null) {
   const $ = id=>document.getElementById(id);
   const text = (id,val) => {
@@ -134,6 +199,18 @@ function startBoard(api, browser = null) {
     busy:'Finish or stop the active operation first.', unsupported:'This action is unavailable here.',
     error:'The request failed. Check your input and try again.',
     timeout:'The download timed out. Check the current approval and try again.',
+    cancelled:'Action stopped.', needs_review:'Review the current input and try again.',
+  };
+  const errorTitle = code=>typeof code==='string' && Object.hasOwn(titles,code) ? titles[code] : titles.error;
+  // The browser translates engine statuses. The desktop bridge can also supply
+  // provider text, so only expose known messages from native operations here.
+  const nativeMessages = {
+    done:['Patch saved.', 'Reviewer window opened.', 'Check your terminal for the invite.'],
+    cancelled:['Stopped.', 'Save cancelled.'],
+    stale:['Revision changed. Reload the input.'],
+    error:['Choose one .sol file of at most 256 KiB.', 'Could not save. Choose a new .diff filename.',
+      'Dictation unavailable. Type your task instead.'],
+    unavailable:['Could not open review.', 'Cloud review unavailable. Check LiveKit settings and run from a terminal.'],
   };
   const current = ()=> state.tabs[tab];
   const owner = ()=>state.role === 'owner';
@@ -148,24 +225,105 @@ function startBoard(api, browser = null) {
     if (message) errorTimer = setTimeout(()=>show('notice',false),8500);
   }
 
+  let feedback;
+  function endPending(request) {
+    if (!request.pending) return;
+    request.pending=false;
+    request.control.removeAttribute('aria-busy');
+    if (request.action==='recheck' || request.action==='link') {
+      text('test-report','');
+      delete cache.view;
+    }
+  }
+  function clearFeedback() {
+    if (!feedback) return;
+    clearTimeout(feedback.timer);
+    endPending(feedback);
+    delete feedback.control.dataset.feedback;
+    show('feedback',false);
+    delete $('feedback').dataset.feedback;
+    text('feedback','');
+    feedback=null;
+  }
+  function actionControl(action, args) {
+    if (action==='run' && args.mode==='local_project') return $('local-project');
+    if (action==='run' && args.mode==='recorded') return $('recorded');
+    if (action==='propose' && args.provider==='local') return $('local');
+    if (action==='review') return $(args.op) || document.querySelector(`[data-op="${args.op}"]`);
+    if (action==='select') return [...$('findings').children].find(row=>row.dataset.finding===args.id);
+    return $({dictate:'mic',cancel:'stop'}[action] || action);
+  }
+  function beginFeedback(action,args) {
+    clearFeedback();
+    notify('');
+    const control=actionControl(action,args);
+    const {generation,run_id:run,rev,selected,review}=state.tabs[args.tab];
+    control.setAttribute('aria-busy','true');
+    control.dataset.feedback='pending';
+    feedback={action,control,tab:args.tab,generation,run,rev,selected,key:review?.key,
+      op:args.op,value:args.value,id:args.id,name:args.name,provider:args.provider,
+      mode:action==='load'?'github':args.mode,pending:true};
+    return feedback;
+  }
+  function finishFeedback(request,outcome) {
+    if (feedback!==request || outcome==='pending') return;
+    if (outcome==='clear' || (browser && (!browser.visible() || browser.tab()!==tab))) return clearFeedback();
+    endPending(request);
+    request.control.dataset.feedback=outcome;
+    const confirmation = request.op==='accept' ? 'Approved for export.' :
+      request.action==='export' ? (browser ? 'Patch sent to your browser.' : 'Patch saved.') : '';
+    if (outcome==='success' && confirmation) {
+      $('feedback').dataset.feedback=outcome;
+      text('feedback',confirmation);
+      show('feedback',true);
+    }
+    request.timer=setTimeout(()=>{if (feedback===request) clearFeedback();},3500);
+  }
+
   async function send(action, args = {}) {
     if (!state) return;
-    const quiet = ['draft','switch','cancel'].includes(action);
+    const silent = action==='draft' || action==='switch';
+    const quiet = silent || action==='cancel';
     if (!quiet && sending) return;
     if(browser && action==='run') browser.beginRun(tab);
-    if (!quiet) {sending=true; notify(''); controls();}
     const payload = {tab, generation:current().generation, ...args};
+    const request = silent ? null : beginFeedback(action,payload);
+    if (!quiet) sending=true;
+    if (request) controls();
     try {
       const result = await api.dispatch(action,payload);
-      if (!result.ok && !['draft','switch'].includes(action)) {
-        if (action === 'dictate') pendingVoice = null;
-        notify(titles[result.code] || result.code);
+      if (request && request===feedback) {
+        if (result.ok!==true) {
+          if (action==='dictate') pendingVoice=null;
+          finishFeedback(request,'error');
+          notify(errorTitle(result.code));
+        } else if (browser && action==='export') {
+          // WebSession and the browser checked the digest, current approval,
+          // fresh generation and response body before handing off the download.
+          const handedOff=result.code==='done' && result.handedOff===true;
+          finishFeedback(request,handedOff?'success':'error');
+          if (!handedOff) notify(titles.error);
+        } else if (action==='cancel' || result.code==='queued') {
+          // A cloud review is only queued. The next shared view owns its status.
+          clearFeedback();
+        } else {
+          const synchronous = action==='review' || action==='select';
+          const newRun = action==='load' || action==='run';
+          const validRun = newRun ? result.run_id && result.run_id!==request.run : result.run_id===request.run;
+          if (validRun && result.code===(synchronous?'done':'started')) {
+            request.run=result.run_id;
+            request.acknowledged=true;
+          } else clearFeedback();
+        }
       }
       if (result.ok && action === 'draft' && payload.text === drafts[payload.tab]) dirty=false;
       return result;
     } catch {
-      notify(browser ? 'Connection interrupted. Check the current result before trying again.' :
-        'The Python bridge could not receive the action. Check the app and try again.');
+      if ((request && request===feedback) || (silent && payload.tab===tab)) {
+        if (request) finishFeedback(request,'error');
+        notify(browser ? 'Connection interrupted. Check the current result before trying again.' :
+          'The Python bridge could not receive the action. Check the app and try again.');
+      }
     } finally {
       if (browser && !quiet) {
         // The browser queues this read behind the dispatch and any earlier poll.
@@ -183,7 +341,16 @@ function startBoard(api, browser = null) {
   function controls() {
     if (!state) return;
     const t=current(), web=state.tabs.web3;
-    const busy = Boolean(sending || state.active || (browser && awaiting));
+    const pendingAction = feedback?.pending && feedback.tab===tab ? feedback.action : null;
+    const operation = awaiting ? null : state.active?.tab===tab ? state.active.action : pendingAction;
+    document.body.classList.toggle('checking',(!browser || browser.tab()===tab) &&
+      (operation==='load' || operation==='run'));
+    text('scan-label',operation==='load' || operation==='run' ? activityLabel(operation) : '');
+    if (pendingAction==='recheck' || pendingAction==='link') {
+      text('test-report',activityLabel(operation));
+      $('test-report').classList.remove('warn');
+    }
+    const busy = Boolean(sending || feedback?.pending || state.active || (browser && awaiting));
     const available = !busy && owner();
     const isSol = $('mode').value === 'solidity';
     const reading = browser?.readingFile();
@@ -200,7 +367,7 @@ function startBoard(api, browser = null) {
     const stoppable = owner() && !!state.active && !['share','invite'].includes(state.active.action)
       && !(browser && state.active.action==='export');
     show('stop',stoppable);
-    enable('stop',stoppable);
+    enable('stop',stoppable && !awaiting && !(feedback?.pending && feedback.action==='cancel'));
     text('load-label',setup?'Load repository':validProject()?'Reload':'Load');
     const noSources = git() && !bundled && !!t.rev && !t.facts?.length && t.file_count===0 && !t.summary?.read;
     $('load').classList.toggle('primary', !bundled && (setup || !t.rev || !validProject() || noSources));
@@ -262,7 +429,7 @@ function startBoard(api, browser = null) {
       propose:'Preparing fix',link:'Comparing revisions',recheck:'Rechecking fix',
       choose:'Choosing file',export:'Saving patch',
     };
-    return (labels[action] || action)+'…';
+    return (typeof action==='string' && Object.hasOwn(labels,action) ? labels[action] : 'Working')+'…';
   }
 
   function renderScope(t,view) {
@@ -271,19 +438,22 @@ function startBoard(api, browser = null) {
       t.mode === 'recorded' ? 'Recorded Fuji' :
       t.mode === 'solidity' ? 'Solidity' : t.mode === 'fuji' ? 'Fuji' : '';
     const elsewhere = active && active.tab!==tab;
-    let status = t.message || (t.rev?'Ready':'Awaiting input');
-    if(view.warning) status = [t.code.replaceAll('_',' '), t.message || titles[t.code]].filter(Boolean).join(' · ');
+    const known = typeof t.code==='string' && Object.hasOwn(nativeMessages,t.code) &&
+      nativeMessages[t.code].includes(t.message);
+    const message = browser || known ? t.message : '';
+    let status = message || (t.rev?'Ready':'Awaiting input');
+    if(view.warning) status = message || errorTitle(t.code);
     else if(active && !elsewhere) status = activityLabel(active.action);
     else if(!owner() && !state.review.connected) status = 'Review disconnected';
-    else if(!t.message && view.phase==='results') status = 'Review findings';
-    else if(!t.message && view.phase==='empty') status = 'No source files';
-    else if(!t.message && view.phase==='unread') status = 'No files checked';
+    else if(!message && view.phase==='results') status = 'Review findings';
+    else if(!message && view.phase==='empty') status = 'No source files';
+    else if(!message && view.phase==='unread') status = 'No files checked';
     text('operation',elsewhere ? (active.tab==='github'?'GitHub':'Web3')+' · '+activityLabel(active.action):'');
     show('operation',elsewhere);
     text('status',(mode ? mode+'  /  ' : '') + status);
     $('status').classList.toggle('warn',view.warning);
     $('status').classList.toggle('active',Boolean(active && !elsewhere));
-    $('status').parentElement.classList.toggle('quiet',!!(view.setup && !active && !view.warning && !t.message));
+    $('status').parentElement.classList.toggle('quiet',!!(view.setup && !active && !view.warning && !message));
     text('revision', t.rev ? (git() && t.mode!=='local_project'?'SHA  ':'Rev  ') + String(t.rev).slice(0,12) : '');
     $('revision').title = String(t.rev || '');
     text('coverage',view.coverage);
@@ -355,7 +525,7 @@ function startBoard(api, browser = null) {
   }
 
   function renderEvents(events) {
-    const active = state.active?.tab === tab ? state.active.operation : null;
+    const active = !awaiting && state.active?.tab === tab ? state.active.operation : null;
     if (!changed('history',[tab,events,active])) return;
     const list = $('events');
     const follow = list.scrollHeight-list.scrollTop-list.clientHeight<25;
@@ -374,19 +544,47 @@ function startBoard(api, browser = null) {
     if(follow)list.scrollTop=list.scrollHeight;
   }
 
+  // Display-only triage hints. Neither this map nor a severity changes Review.priority.
+  const estimates = new Map([
+    ['LOG-DATA','high'], ['ALERT-PATH','high'], ['CONFIG','medium'], ['LOG-SAMPLE','low']
+  ]);
+  const reportedSeverity = fact=>typeof fact.severity==='string' &&
+    ['critical','high','medium','low'].includes(fact.severity.toLowerCase());
+  function priority(fact,mixed) {
+    const reported = reportedSeverity(fact);
+    const value = reported ? fact.severity.toLowerCase() : estimates.get(fact.rule) || 'unrated';
+    const prefix = mixed && !reported && value!=='unrated' ? 'Est. ' : '';
+    const badge = elem('small',prefix+value[0].toUpperCase()+value.slice(1),'priority');
+    badge.dataset.level = value;
+    const source = reported ? 'Reported severity' : value==='unrated' ? 'No rating' : 'Estimated priority';
+    badge.title = source;
+    badge.setAttribute('aria-label',source + ', ' + value);
+    return badge;
+  }
   function renderEvidence(t,view) {
     const facts=t.facts||[];
     const f=facts.find(item=>item.id===t.selected);
     text('count',facts.length);
     const list=$('findings');
     if(changed('facts',facts)) {
+      const provided = facts.some(reportedSeverity);
+      const estimated = facts.some(f=>!reportedSeverity(f) && estimates.has(f.rule));
+      const mixed = provided && estimated;
+      text('priority-note',mixed ? 'Severity and estimated priority' : provided ? 'Reported severity' :
+        estimated ? 'Estimated priority by rule' : 'No priority assigned');
       const focused=document.activeElement;
       const previous=list.contains(focused) ? focused.dataset.finding : undefined;
       list.replaceChildren(...facts.map(item=>{
         const row=elem('button');
         row.type='button';
         row.dataset.finding=item.id;
-        row.append(elem('b',item.rule||item.id),elem('span',`${item.file || 'File'}:${item.line ?? '—'}`));
+        row.append(elem('b',item.rule||item.id));
+        if (!state.cloud) row.append(priority(item,mixed));
+        const path=elem('span');
+        const file=item.file || 'File', split=file.lastIndexOf('/')+1;
+        if (split) path.append(file.slice(0,split),elem('wbr'));
+        path.append(`${file.slice(split)}:${item.line ?? '—'}`);
+        row.append(path);
         row.onclick=()=>{
           if(row.getAttribute('aria-disabled')==='true') return;
           const reveal = browser?.revealFinding(item.id);
@@ -399,6 +597,7 @@ function startBoard(api, browser = null) {
       if(previous!=null && owner()) [...list.children].find(b=>b.dataset.finding===previous)?.focus({preventScroll:true});
     }
     for(const row of list.children) row.setAttribute('aria-pressed',String(row.dataset.finding===t.selected));
+    show('priority-note',facts.length && !state.cloud);
     show('switch-note',facts.length>1 && t.proposal);
     show('list-hint',!facts.length);
     show('empty',!f);show('evidence',f);
@@ -509,12 +708,39 @@ function startBoard(api, browser = null) {
     for (const id of ['github','web3']) $(id).setAttribute('aria-pressed',String(tab===id));
     renderScope(t,view);renderEvidence(t,view);renderEvents(view.events);renderReview(t);controls();
     browser?.render(state,tab,view);
+    if (awaiting) showInterruption();
+  }
+
+  // Keep the last snapshot for recovery, but never present it as live activity.
+  function showInterruption() {
+    const status = $('status');
+    status.parentElement.classList.remove('quiet');
+    status.classList.remove('active');
+    status.classList.add('warn');
+    text('status','Connection interrupted. Retrying…');
+    show('operation',false);
+    if (!state || state.active?.tab!==tab) return;
+    const view = boardView(current(),tab,owner(),state.active,state.events);
+    renderEvents(view.events);
+    if (view.phase==='load' || view.phase==='run') {
+      text('empty-title','Waiting for a connection');
+      text('empty-message','The check status will update when the dashboard reconnects.');
+      text('list-hint','Waiting for an update.');
+    }
   }
 
   async function pollNow(){
+    // A read already in flight at dispatch or acknowledgment cannot confirm it.
+    // Capture the request before awaiting, even for polls that skip draw().
+    const request = feedback?.acknowledged ? feedback : null;
     try {
       const next = await api.poll(state?.seq || 0);
-      if(!next.tabs?.[tab]) {text('status','Waiting for the shared board…');return;}
+      if(!next.tabs?.[tab]) {
+        clearFeedback();
+        controls();
+        text('status','Waiting for the shared board…');
+        return;
+      }
       if(!state && browser) {
         $('url').value=next.tabs.github.url || '';
         $('permission').checked=false;
@@ -523,23 +749,37 @@ function startBoard(api, browser = null) {
       if(!state && next.demo && next.role==='owner' && !$('url').value) {
         $('url').value='https://github.com/example/demo';
       }
+      if(request && request===feedback && next.seq>=(state?.seq || 0)) {
+        const outcome=actionOutcome(request,next);
+        if(request.pending) finishFeedback(request,outcome);
+        else if(request.control.dataset.feedback==='success' && outcome!=='success') clearFeedback();
+      }
       state=merge(state,next);
       const draft=voiceDraft(state.voice,pendingVoice,tab,edits);
       if(draft!==null) {
         $('task').value=drafts[tab]=draft;pendingVoice=null;
       }
-      if(awaiting && browser) notify('');
+      if(awaiting) {
+        if (next.seq < state.seq) return;
+        delete cache.view;
+      }
       awaiting=false;
       if(changed('view', [tab,state.seq,state.tabs,state.active,state.review,state.demo,state.role,state.voice,state.grok])) draw();
       else controls();
     } catch(err) {
-      if(!awaiting)notify('Dashboard connection interrupted. Retrying…');
+      clearFeedback();
       awaiting=true;
-      if(browser) controls();
+      controls();
+      showInterruption();
     }
   }
   const poll=serial(pollNow);
   const switchTab=id=>{
+    if(browser || id!==tab) {
+      clearFeedback();
+      notify('');
+      document.body.classList.remove('checking');
+    }
     if(browser) {
       clearBrowserPreview();
       if(!id) return;
@@ -608,6 +848,8 @@ function startBoard(api, browser = null) {
   };
   for(const name of ['share','invite','choose','recheck','export']) $(name).onclick=()=>send(name);
   if(browser) $('choose').onclick=()=>{
+    clearFeedback();
+    notify('');
     clearBrowserPreview();
     browser.choose(current().generation, send, notify, controls);
   };

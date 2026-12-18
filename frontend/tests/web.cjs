@@ -77,6 +77,36 @@ async function holdNext(page, endpoint) {
   return {received: page.waitForRequest(match), release: gate.resolve};
 }
 
+async function noSuccess(page, button) {
+  assert.notEqual(await page.getAttribute(button, 'data-feedback'), 'success', button);
+  assert.ok(await page.isHidden('#feedback[data-feedback=success]'), button);
+}
+
+async function pendingAction(page, button) {
+  const delayed = await holdNext(page, 'dispatch');
+  await page.click(button);
+  await delayed.received;
+  assert.ok(await page.isDisabled(button), button);
+  assert.equal(await page.getAttribute(button, 'aria-busy'), 'true', button);
+  await noSuccess(page, button);
+  return delayed.release;
+}
+
+async function checkGuide(page) {
+  await page.press('#help-toggle', 'Enter');
+  await page.waitForSelector('#review-guide');
+  if (await page.isVisible('#help-toggle:focus')) await page.keyboard.press('Tab');
+  await page.waitForSelector('#review-guide:focus');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog#guide-dialog[open]');
+  assert.ok(await page.isVisible('#guide-dialog:focus-within'));
+  await fits(page);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#guide-dialog', {state: 'hidden'});
+  await page.waitForSelector('#help-toggle:focus');
+  assert.ok(await page.isHidden('#review-guide'));
+}
+
 test('local dashboard with the real Engine', async t => {
   const url = await startServer(t);
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH});
@@ -132,8 +162,11 @@ test('local dashboard with the real Engine', async t => {
       await page.keyboard.press('Tab');
     }
     assert.equal(await page.locator('#open-dashboard:focus').count(), 1);
+    const transform = selector=>page.locator(selector + ' .icon').evaluate(icon=>getComputedStyle(icon).transform);
+    assert.equal(await transform('#open-dashboard'), 'none');
     await page.keyboard.press('Enter');
     await dashboard(page, 'github');
+    await checkGuide(page);
     await page.fill('#url', 'https://github.com/incomplete');
     assert.ok(await page.isVisible('#input-error'));
     assert.equal(await page.getAttribute('#url','aria-describedby'),'input-error');
@@ -144,6 +177,8 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(await page.isDisabled('#load'));
     await page.check('#permission');
     assert.ok(await page.isEnabled('#load'));
+    await page.hover('#load');
+    assert.equal(await transform('#load'), 'none');
     await page.locator('#task').pressSequentially('Check logs');
     await page.press('#web3', 'Enter');
     await dashboard(page, 'web3');
@@ -171,7 +206,7 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(actions.every(({action}) => action === 'switch'), 'Navigation or edits triggered work');
   });
 
-  await scenario('loaded repository, zero reads, permission on refresh and cancellation', 1024, async page => {
+  await scenario('loaded repository, zero reads, permission on refresh, cancellation and stale checks', 1024, async page => {
     // Keep this synthetic session offline. A successful check may report zero reads.
     const github = {mode: 'github', run_id: 'a', rev: 'abc', url: 'https://github.com/example/project',
       file_count: 1, code: 'ready', facts: [], summary: {}};
@@ -211,6 +246,57 @@ test('local dashboard with the real Engine', async t => {
     await page.waitForSelector('#status.warn');
     assert.ok(await page.isHidden('#source-toggle'));
     assert.ok(await page.isVisible('#run'));
+
+    // Keep serving the previous pass after dispatch acknowledges a new recheck.
+    const key = {run_id: 'b', id: 'log', digest: 'abc', evidence_version: 2};
+    Object.assign(github, {
+      code: 'done', generation: 6, selected: key.id, check: {passed: true},
+      facts: [{id: key.id, file: 'service.py', rule: 'LOG-DATA', severity: 'low'}],
+      proposal: {id: key.id, digest: key.digest, diff_preview: '+masked'},
+      review: {key, status: 'pending', can_accept: true, can_export: false},
+    });
+    await page.waitForSelector('#accept:enabled');
+    assert.match(await page.innerText('#findings .priority'), /low/i);
+    await page.route('**/api/dispatch', route => route.fulfill({
+      json: {ok: true, code: 'started', run_id: github.run_id},
+    }), {times: 1});
+    await Promise.all([page.waitForResponse('**/api/dispatch'), page.click('#recheck')]);
+    await page.waitForResponse('**/api/poll');
+    await page.waitForResponse('**/api/poll');
+    assert.equal(await page.getAttribute('#recheck', 'aria-busy'), 'true');
+    assert.doesNotMatch(await page.innerText('#test-report'), /passed/i);
+    assert.ok(await page.isDisabled('#accept'));
+    await noSuccess(page, '#recheck');
+    github.generation += 2;
+    key.evidence_version += 2;
+    github.check.passed = false;
+    github.review.can_accept = false;
+    await page.locator('#test-report.warn', {hasText: /failed/i}).waitFor();
+    await page.waitForSelector('#recheck:enabled');
+    assert.notEqual(await page.getAttribute('#recheck', 'aria-busy'), 'true');
+    assert.equal(await page.getAttribute('#recheck', 'data-feedback'), 'error');
+    assert.ok(await page.isDisabled('#accept'));
+    await noSuccess(page, '#recheck');
+
+    Object.assign(github, {code:'unavailable', message:'private provider details'});
+    await page.locator('#status.warn', {hasText:'Could not complete the action'}).waitFor();
+    assert.doesNotMatch(await page.innerText('#status'), /GitHub|private provider|download/i);
+    Object.assign(github, {code:'done', message:''});
+    await page.locator('#status:not(.warn)', {hasText:'Review findings'}).waitFor();
+
+    // Unknown backend errors must not reveal raw codes, paths or private task data.
+    const code = '/tmp/private-source', message = 'private-task token=synthetic';
+    await page.route('**/api/dispatch', route => route.fulfill({
+      json: {ok: false, code, message},
+    }), {times: 1});
+    await Promise.all([page.waitForResponse('**/api/dispatch'), page.click('#recheck')]);
+    await page.waitForSelector('#notice');
+    Object.assign(github, {code, message});
+    await page.locator('#status.warn', {hasText:'Could not complete the action'}).waitFor();
+    for (const selector of ['#status', '#notice', '#feedback']) {
+      assert.doesNotMatch(await page.textContent(selector), /private-source|private-task|synthetic/);
+    }
+    await noSuccess(page, '#recheck');
   });
 
   await scenario('project, approved patch, recorded Fuji and linked decisions', 1440, async (page, actions) => {
@@ -233,6 +319,14 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(await page.isVisible('#github:focus'));
     assert.deepEqual((await page.locator('#findings b').allTextContents()).sort(),
       ['ALERT-PATH', 'CONFIG', 'LOG-DATA', 'LOG-SAMPLE']);
+    assert.ok(await page.isVisible('.findings #priority-note'));
+    assert.match(await page.innerText('#priority-note'), /estimat/i);
+    for (const [rule, level] of [['ALERT-PATH', /high/i], ['CONFIG', /medium/i],
+                                 ['LOG-DATA', /high/i], ['LOG-SAMPLE', /low/i]]) {
+      const priority = page.locator('#findings button', {hasText: rule}).locator('.priority');
+      assert.ok(await priority.isVisible(), rule);
+      assert.match(await priority.innerText(), level, rule);
+    }
     await page.locator('#findings button', {hasText: 'LOG-DATA'}).click();
     await page.locator('#path', {hasText: 'demo_project/alerts.py:7'}).waitFor();
     assert.ok(await page.isVisible('#findings button:focus'));
@@ -241,33 +335,94 @@ test('local dashboard with the real Engine', async t => {
     await page.locator('#diff', {hasText: '[REDACTED]'}).waitFor();
     assert.ok(await page.isDisabled('#accept'));
     assert.ok(await page.isDisabled('#export'));
-    await page.click('#recheck');
+    const finishCheck = await pendingAction(page, '#recheck');
+    const spinner = page.locator('#recheck .icon');
+    const animation = () => spinner.evaluate(icon => getComputedStyle(icon).animationName);
+    assert.ok(await spinner.isVisible());
+    assert.notEqual(await animation(), 'none');
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    assert.equal(await animation(), 'none');
+    assert.equal(await page.getAttribute('#recheck', 'aria-busy'), 'true');
+    await page.emulateMedia({reducedMotion: 'no-preference'});
+    finishCheck();
     await page.waitForSelector('#accept:enabled');
+    assert.notEqual(await page.getAttribute('#recheck', 'aria-busy'), 'true');
+    assert.equal(await animation(), 'none');
     assert.match(await page.innerText('#review-hint'), /approv/i);
     assert.ok(await page.isDisabled('#export'));
-    await page.click('#accept');
+    // The second check can return exactly the same comparison.
+    const report = await page.innerText('#test-report');
+    const repeat = await pendingAction(page, '#recheck');
+    assert.ok(await page.isDisabled('#accept'));
+    repeat();
+    await page.waitForSelector('#accept:enabled');
+    assert.equal(await page.getAttribute('#recheck', 'data-feedback'), 'success');
+    assert.equal(await page.innerText('#test-report'), report);
+    assert.equal(actions.filter(x => x.action === 'recheck').length, 2);
+    const approve = await pendingAction(page, '#accept');
+    const confirm = await holdNext(page, 'poll');
+    approve();
+    await confirm.received;
+    await noSuccess(page, '#accept');
+    assert.ok(await page.isDisabled('#export'));
+    confirm.release();
     await page.locator('#review-hint', {hasText: /approved patch/i}).waitFor();
+    const feedback = page.locator('#feedback[data-feedback=success]');
+    await feedback.waitFor();
+    assert.equal(await feedback.innerText(), 'Approved for export.');
+    assert.notEqual(await page.getAttribute('#accept', 'aria-busy'), 'true');
     let downloads = 0;
     page.on('download', () => downloads++);
-    const delayed = await holdNext(page, 'dispatch');
-    await page.click('#export');
-    await delayed.received;
+    const delayed = await pendingAction(page, '#export');
     assert.match(await page.innerText('#transfer'), /Preparing/);
     assert.ok(await page.isDisabled('#export'));
     await page.click('#web3');
     await page.waitForURL('**/#/dashboard/web3');
-    delayed.release();
+    delayed();
     await dashboard(page, 'web3');
     await page.click('#github');
     await dashboard(page, 'github');
     assert.equal(downloads, 0, 'Discard the download after navigating away');
+    await noSuccess(page, '#export');
+    for (const response of [
+      {contentType: 'application/octet-stream', body: Buffer.alloc(0)},
+      {json: {ok: true, code: 'done'}},
+    ]) {
+      await page.route('**/api/dispatch', route => route.fulfill(response), {times: 1});
+      await Promise.all([page.waitForResponse('**/api/dispatch'), page.click('#export')]);
+      await page.waitForSelector('#export:enabled');
+      await noSuccess(page, '#export');
+      assert.equal(downloads, 0, 'A nonempty attachment is required');
+    }
+    // Change only the approved key in the first poll after a genuine patch response.
+    const mismatch = await pendingAction(page, '#export');
+    await page.route('**/api/poll', async route => {
+      const state = await (await route.fetch()).json();
+      state.tabs.github.review.key.evidence_version++;
+      await route.fulfill({json: state});
+    }, {times: 1});
+    const verify = await holdNext(page, 'poll');
+    mismatch();
+    await verify.received;
+    assert.equal(await page.getAttribute('#export', 'aria-busy'), 'true');
+    assert.equal(downloads, 0, 'Wait for the approval check before downloading');
+    await noSuccess(page, '#export');
+    verify.release();
+    await page.waitForSelector('#export:enabled');
+    await page.waitForResponse('**/api/poll');
+    await noSuccess(page, '#export');
+    assert.equal(downloads, 0, 'Discard the download when the approval changes');
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+    await page.waitForSelector('#export[data-feedback=success]');
+    await feedback.waitFor();
+    assert.equal(await feedback.innerText(), 'Patch sent to your browser.');
     assert.equal(downloads, 1);
     assert.equal(download.suggestedFilename(), 'aegis.diff');
     const patch = await readFile(await download.path(), 'utf8');
     assert.match(patch, /^--- a\/demo_project\/alerts\.py\n\+\+\+ b\/demo_project\/alerts\.py\n@@/);
     assert.match(patch, /- +logger\.info\(email\)\n\+ +logger\.info\("\[REDACTED\]"\)/);
     await page.waitForSelector('#export:enabled');
+    assert.notEqual(await page.getAttribute('#export', 'aria-busy'), 'true');
     await page.locator('#findings button', {hasText: 'ALERT-PATH'}).click();
     await page.locator('#rule', {hasText: 'ALERT-PATH'}).waitFor();
     assert.ok(await page.isHidden('#export'));
@@ -318,6 +473,7 @@ test('local dashboard with the real Engine', async t => {
     assert.equal(await page.innerText('#test-report'), '');
     assert.deepEqual(actions.filter(x => x.action === 'run').map(x => x.args.mode),
       ['local_project', 'recorded', 'recorded']);
+    assert.equal(downloads, 1);
   });
 
   await scenario('mobile focus follows explicit actions on the current route', 375, async (page, actions) => {
@@ -379,11 +535,14 @@ test('local dashboard with the real Engine', async t => {
     const firstPoll = await holdNext(page, 'poll');
     await page.goto(url + '#/dashboard/web3');
     await firstPoll.received;
+    await page.waitForSelector('#connection .skeleton');
     await page.goto(url + '#/dashboard/github');
     firstPoll.release();
     await dashboard(page, 'github');
+    assert.ok(await page.isHidden('#connection .skeleton'));
     await page.click('#web3');
     await dashboard(page, 'web3');
+    await checkGuide(page);
     await page.reload();
     await dashboard(page, 'web3');
     await page.click('#home-link');
@@ -433,6 +592,8 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(await page.isHidden('#source-toggle'));
     await page.press('#run:enabled', 'Enter');
     await page.locator('#findings', {hasText: 'SOL-AUDIT'}).waitFor();
+    assert.equal(await page.innerText('#findings .priority'), 'Unrated');
+    assert.equal(await page.innerText('#priority-note'), 'No priority assigned');
     await disclosure(page, false);
     assert.ok(await page.isVisible('#source-toggle:focus'));
     assert.match(await page.innerText('#path'), /Box\.sol:1/);
@@ -442,16 +603,23 @@ test('local dashboard with the real Engine', async t => {
   });
 
   await scenario('previous Grok previews never restore consent or a missing task', 1000, async page => {
-    let enabled = true, previewText;
+    let enabled = true, previewText, failedAnalysis = false;
     // Simulate a configured provider retaining an old preview. No model calls.
     await page.route('**/api/poll', async route => {
       const state = await (await route.fetch()).json();
       state.grok = enabled;
       if (previewText) state.tabs.github.preview = {safe_payload: {text:previewText}};
+      if (failedAnalysis) Object.assign(state.tabs.github, {
+        code:'unavailable', message:'private provider details', generation:state.tabs.github.generation + 1,
+      });
       await route.fulfill({json:state});
     });
     await page.route('**/api/dispatch', async route => {
       const {action,args} = route.request().postDataJSON();
+      if (action === 'analyze') {
+        failedAnalysis = true;
+        return route.fulfill({json:{ok:true, code:'started'}});
+      }
       if (action !== 'preview') return route.fallback();
       previewText = args.text;
       await route.fulfill({json:{ok:true, code:'done'}});
@@ -491,6 +659,14 @@ test('local dashboard with the real Engine', async t => {
     await page.waitForSelector('#preview:enabled');
     assert.equal(await page.inputValue('#task'),'');
     assert.ok(await page.isHidden('#consent-pane'));
+    await page.fill('#task','Check alerts');
+    await page.click('#preview');
+    await page.check('#consent');
+    await page.click('#analyze');
+    await page.locator('#status.warn', {hasText:'Could not complete the action'}).waitFor();
+    assert.doesNotMatch(await page.innerText('#status'), /Check that demo_project|GitHub|private provider/i);
+    assert.match(await page.innerText('#findings'), /LOG-DATA/);
+    await noSuccess(page, '#analyze');
     enabled = false;
     await page.waitForSelector('#preview',{state:'hidden'});
   });
@@ -541,6 +717,8 @@ test('local dashboard with the real Engine', async t => {
   await scenario('retry, stale Stop and explicit session recovery', 1024, async (page, actions) => {
     await page.route('**/api/session', route => route.fulfill({status: 503, json: {}}), {times: 1});
     await page.goto(url + '#/dashboard/github');
+    await page.waitForSelector('#restart');
+    assert.ok(await page.isHidden('#connection .skeleton'));
     await page.click('#restart');
     await dashboard(page, 'github');
     // A click queued behind a slow poll must not start work after leaving its route.
@@ -557,12 +735,28 @@ test('local dashboard with the real Engine', async t => {
     await page.click('#local-project');
     await page.waitForSelector('#findings button:nth-child(4)');
     // Supply an obsolete busy snapshot until Stop. The real server must stay idle.
+    let disconnected = false;
     await page.route('**/api/poll', async route => {
+      if (disconnected) return route.fulfill({status:503, json:{}});
       if (actions.some(x => x.action === 'cancel')) return route.fallback();
       const state = await (await route.fetch()).json();
       state.active = {tab: 'github', action: 'run', run_id: state.tabs.github.run_id, operation: 123};
       await route.fulfill({json: state});
     });
+    await page.waitForSelector('body.checking #status.active');
+    disconnected = true;
+    await page.locator('#status.warn', {hasText:'Connection interrupted'}).waitFor();
+    await page.waitForResponse('**/api/poll');
+    const reconnect = await holdNext(page,'poll');
+    await reconnect.received;
+    assert.ok(await page.isVisible('#status.warn'));
+    assert.equal(await page.locator('body.checking, #status.active, #events .current').count(),0);
+    assert.ok(await page.isDisabled('#stop'));
+    assert.ok(await page.isDisabled('#local-project'));
+    disconnected = false;
+    reconnect.release();
+    await page.waitForSelector('body.checking #status.active');
+    assert.ok(await page.isHidden('#status.warn'));
     await page.click('#stop');
     await page.waitForSelector('#stop', {state: 'hidden'});
     assert.equal(actions.find(x => x.action === 'cancel').args.operation, 123);

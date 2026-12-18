@@ -7,7 +7,7 @@
   const go = id => { location.hash = id === 'github' ? github : web3; };
   const key = 'aegis.session';
   let token, routeVersion = 0, navigate, connecting = false, failure = '';
-  let snapshot, preview, announcement, selection = 0, pendingFile = '';
+  let snapshot, preview, selection = 0, pendingFile = '';
   try { token = sessionStorage.getItem(key); } catch { /* In-memory session only */ }
 
   // Set up the web controls once. Only the native shell has a reviewer window.
@@ -35,15 +35,53 @@
   $('analysis-tools').before($('review-hint'));
   const brand = header.querySelector('.brand');
   $('home-brand').prepend(brand.querySelector('svg').cloneNode(true));
-  $('diagram').innerHTML = filterGraphic();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const drawDiagram = () => { $('diagram').innerHTML = filterGraphic(); };
+  drawDiagram();
+  reduced.addEventListener('change',drawDiagram);
+  if ('IntersectionObserver' in window) {
+    const reveal = new IntersectionObserver(entries => {
+      for (const {target,isIntersecting} of entries) if (isIntersecting) {
+        reveal.unobserve(target);
+        if (!reduced.matches) {
+          target.classList.add('in-view');
+          const clear = () => target.classList.remove('in-view');
+          target.addEventListener('animationend',clear,{once:true});
+          target.addEventListener('animationcancel',clear,{once:true});
+        }
+      }
+    });
+    reveal.observe(document.querySelector('.guide'));
+  }
   const logo = document.createElement('a');
   logo.href = '#/';
   logo.setAttribute('aria-label','AEGIS home');
   brand.replaceWith(logo);
   logo.append(brand);
-  header.insertAdjacentHTML('beforeend',`<div class="board-links">
-    <a id="home-link" href="#/"><svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg>Home</a>
-    <a href="#/how">How it works</a></div>`);
+  header.append(template.querySelector('.board-links'));
+  const help = $('help-menu'), guide = $('guide-dialog');
+  const closeOutside = event => {
+    if (!help.contains(event.target)) help.open = false;
+  };
+  document.addEventListener('click',closeOutside);
+  document.addEventListener('focusin',closeOutside);
+  help.addEventListener('keydown', event => {
+    if (help.open && event.key === 'Escape') {
+      help.open = false;
+      $('help-toggle').focus();
+    }
+  });
+  $('review-guide').onclick = () => {
+    help.open = false;
+    $('help-toggle').focus({preventScroll:true});
+    guide.showModal();
+  };
+  $('close-guide').onclick = $('guide-done').onclick = () => guide.close();
+  guide.addEventListener('click', event => {
+    if (event.target !== guide) return;
+    const {left,right,top,bottom} = guide.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) guide.close();
+  });
   $('chain-result').insertAdjacentHTML('afterend',`<p id="fuji-next" hidden>
     <a href="#/dashboard/github">Continue in GitHub <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
     <span id="fuji-guide"></span></p>`);
@@ -72,6 +110,8 @@
     $('home').hidden = dashboard;
     document.body.classList.toggle('dashboard',dashboard && !waiting);
     $('connection').hidden = !waiting;
+    $('connection').querySelector('.skeleton').hidden = !!failure;
+    if (failure && guide.open) guide.close();
     $('restart').hidden = !failure;
     $('restart').textContent = failure === 'expired' ? 'Start a new session' : 'Retry';
     $('connection-message').textContent = ({
@@ -86,6 +126,9 @@
       history.replaceState(null,'','#/');
     }
     routeVersion++;
+    help.open = false;
+    if (guide.open) guide.close();
+    transfer('');
     foregroundRun = null;
     pendingFile = '';
     const id = tab();
@@ -144,17 +187,28 @@
     return result;
   }
 
-  function transfer(message, done = false) {
-    clearTimeout(announcement);
-    announcement = null;
+  function transfer(message) {
     $('transfer').textContent = message;
     $('transfer').hidden = !message;
-    if (done) announcement = setTimeout(()=>transfer(''),3200);
   }
 
-  async function download(response, version) {
+  function approved(source, key, generation) {
+    const current = source?.review;
+    return current?.can_export === true && source.generation === generation &&
+      source.selected === key.id && source.run_id === key.run_id &&
+      current.key?.id === key.id && current.key.run_id === key.run_id &&
+      current.key.digest === key.digest && current.key.evidence_version === key.evidence_version;
+  }
+
+  async function download(response, version, args, key) {
     const diff = await response.blob();
     if (!diff.size || version !== routeVersion) return {ok:false,code:'stale'};
+    // Export settles one generation. Check for invalidation during the transfer
+    // directly here, since this task already owns the ordered channel.
+    const fresh = await (await post('poll',{seq:snapshot.seq})).json();
+    const source = fresh.tabs[args.tab];
+    if (version !== routeVersion || fresh.seq < snapshot.seq || fresh.active || source?.code !== 'done' ||
+        !approved(source,key,args.generation+1)) return {ok:false,code:'stale'};
     const anchor = document.createElement('a');
     anchor.download = 'aegis.diff';
     anchor.href = URL.createObjectURL(diff);
@@ -162,15 +216,20 @@
     anchor.click();
     anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(anchor.href),30000);
-    transfer('Patch sent to your browser for download.',true);
-    return {ok:true,code:'done'};
+    return {ok:true,code:'done',handedOff:true};
   }
 
   // Engine v1 mixes Russian and English operation messages. Translate the
   // status only. Keep source text, evidence and user input unchanged.
   function statusMessage(data) {
-    if (!/[А-Яа-яЁё]/.test(data.message)) return data.message;
+    if (!data.message || ['done','ready','idle','started'].includes(data.code)) return '';
     if (data.code === 'cancelled') return 'Check stopped.';
+    // Load and Run start with an empty tab. Later actions keep the findings,
+    // but their terminal snapshot does not identify which action failed.
+    if (data.facts?.length || data.selected || Object.keys(data.summary || {}).length ||
+        !['invalid','error','unsupported','unavailable','declined','needs_review','failed'].includes(data.code)) {
+      return 'Could not complete the action. Review the current result and try again.';
+    }
     if (data.mode === 'solidity') return 'Check the .sol syntax and use UTF-8 encoding (up to 256 KiB).';
     if (data.mode === 'recorded') return 'Check the bundled Fuji recording.';
     if (data.mode === 'fuji') return 'Check the Fuji transaction hash and receipt.';
@@ -202,14 +261,21 @@
     dispatch(action,args) {
       const version = routeVersion;
       const request = action === 'run' ? foregroundRun : null;
+      const approval = action === 'export' && snapshot.tabs[args.tab].review?.key;
       if (action === 'export') transfer('Preparing approved patch…');
       if (action === 'preview') preview = null;
       if (!snapshot.grok && 'text' in args) args.text = '';
       return ordered(async () => {
         if (version !== routeVersion) return {ok:false,code:'stale'};
+        if (action === 'export' && (!approval || !approved(snapshot.tabs[args.tab],approval,args.generation))) {
+          return {ok:false,code:'stale'};
+        }
         const response = await post('dispatch',{action,args});
-        if (action === 'export' && response.headers.get('Content-Type')?.startsWith('application/octet-stream')) {
-          return await download(response,version);
+        if (action === 'export') {
+          const type = response.headers.get('Content-Type')?.split(';')[0].trim();
+          if (type === 'application/octet-stream') return download(response,version,args,approval);
+          const error = type === 'application/json' && await response.json();
+          return {ok:false,code:error?.ok === false ? error.code : 'error'};
         }
         const result = await response.json();
         if (request && result.ok) request.run = result.run_id;
@@ -219,7 +285,7 @@
         return result;
       }).finally(() => {
         if (request && !request.run && request === foregroundRun) foregroundRun = null;
-        if (action === 'export' && !announcement) transfer('');
+        if (action === 'export' && version === routeVersion) transfer('');
       });
     }
   };
@@ -414,6 +480,8 @@
 
   function render(state, id, view) {
     const t = state.tabs[id];
+    $('empty').classList.toggle('failed',view.phase === 'error');
+    $('source-inputs').setAttribute('aria-label',id === 'github' ? 'GitHub review' : 'Web3 review');
     renderSetup(id === 'github',view.setup);
     renderSource(id,t);
     if (view.phase === 'loaded') $('empty-message').textContent = 'Choose Run checks to review the loaded revision.';

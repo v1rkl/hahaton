@@ -1,5 +1,5 @@
 <div id="home" hidden>
-  <div class="home-bar">
+  <div class="home-bar" role="banner">
     <a class="brand" id="home-brand" href="#/" aria-label="AEGIS home">AEGIS</a>
     <div role="navigation" aria-label="Main">
       <a id="home-github" href="#/dashboard/github">GitHub</a>
@@ -10,14 +10,66 @@
       <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg>
     </a>
   </div>
-  <div class="home-content" role="main">
+  <div class="home-content" role="main" aria-labelledby="headline">
     <div class="hero">
       <div>
-        <h1 id="headline" tabindex="-1">Review code.<br><span>Verify alerts.</span></h1>
-        <p>Find issues in a GitHub repository, inspect Web3 activity and test a fix before you export it.</p>
+        <h1 id="headline">
+          <span class="sr-only">Review code. Verify alerts.</span>
+          <!-- Manrope 735 outlines preserve the display face offline under the local CSP. -->
+          <svg class="wordmark" aria-hidden="true" viewBox="0 0 11950 4140" fill="currentColor">
+            <defs>
+              <path id="letter-R" d="M140 0V-1440H740Q761 -1440 795 -1438Q829 -1437 857 -1432Q983 -1412 1065 -1348Q1147 -1284 1186 -1186Q1225 -1088 1225 -969Q1225 -791 1136 -664Q1046 -536 860 -506L751 -498H392V0ZM962 0 678 -586 935 -640 1247 0ZM392 -733H729Q749 -733 774 -735Q799 -737 820 -743Q878 -758 911 -795Q944 -832 958 -879Q971 -925 971 -969Q971 -1012 958 -1059Q944 -1105 911 -1142Q878 -1180 820 -1195Q799 -1201 774 -1202Q749 -1204 729 -1204H392Z"/>
+              <path id="letter-e" d="M635 30Q470 30 345 -41Q221 -112 150 -238Q80 -364 80 -528Q80 -705 149 -835Q218 -966 339 -1038Q461 -1110 620 -1110Q789 -1110 907 -1031Q1025 -952 1082 -808Q1139 -665 1124 -470H874V-562Q874 -734 816 -812Q758 -890 631 -890Q486 -890 416 -801Q347 -712 347 -540Q347 -380 416 -293Q486 -206 620 -206Q706 -206 768 -244Q830 -282 863 -353L1113 -279Q1052 -132 921 -51Q791 30 635 30ZM268 -470V-659H1002V-470Z"/>
+              <path id="letter-v" d="M432 0 40 -1080H292L558 -309L824 -1080H1076L684 0Z"/>
+              <path id="letter-i" d="M160 -1239V-1467H412V-1239ZM160 0V-1080H412V0Z"/>
+              <path id="letter-w" d="M370 0 40 -1082 287 -1080 492 -404 701 -1080H912L1120 -404L1326 -1080H1573L1243 0H1048L806 -729L565 0Z"/>
+              <path id="letter-c" d="M611 30Q444 30 325 -45Q207 -119 143 -248Q80 -377 80 -540Q80 -705 146 -834Q211 -963 331 -1036Q451 -1110 615 -1110Q802 -1110 930 -1016Q1058 -922 1095 -760L844 -692Q818 -778 755 -826Q692 -874 611 -874Q520 -874 461 -831Q403 -787 375 -711Q347 -636 347 -540Q347 -390 414 -298Q480 -206 611 -206Q706 -206 759 -249Q812 -292 839 -373L1095 -318Q1047 -150 921 -60Q795 30 611 30Z"/>
+              <path id="letter-o" d="M620 30Q458 30 336 -43Q215 -116 147 -245Q80 -373 80 -540Q80 -709 149 -838Q217 -966 339 -1038Q461 -1110 620 -1110Q783 -1110 905 -1037Q1027 -964 1095 -836Q1163 -707 1163 -540Q1163 -372 1094 -243Q1026 -115 904 -42Q782 30 620 30ZM620 -206Q759 -206 828 -299Q896 -393 896 -540Q896 -693 827 -783Q757 -874 620 -874Q526 -874 466 -832Q405 -790 376 -715Q347 -639 347 -540Q347 -387 416 -296Q486 -206 620 -206Z"/>
+              <path id="letter-d" d="M575 30Q426 30 314 -45Q203 -120 142 -249Q80 -378 80 -540Q80 -705 142 -833Q205 -962 318 -1036Q432 -1110 586 -1110Q739 -1110 844 -1035Q949 -960 1003 -831Q1057 -702 1057 -540Q1057 -378 1003 -249Q948 -120 841 -45Q734 30 575 30ZM614 -195Q709 -195 767 -238Q825 -282 851 -360Q877 -438 877 -540Q877 -643 851 -721Q825 -799 769 -842Q713 -885 623 -885Q528 -885 467 -839Q405 -792 376 -714Q347 -635 347 -540Q347 -444 375 -366Q404 -287 463 -241Q522 -195 614 -195ZM877 0V-752H846V-1440H1099V0Z"/>
+              <path id="letter-period" d="M181 0V-256H437V0Z"/>
+              <path id="letter-V" d="M459 0 10 -1440H269L642 -241L1021 -1440H1280L831 0Z"/>
+              <path id="letter-r" d="M140 0V-1080H362V-817L336 -851Q357 -905 391 -950Q425 -996 473 -1025Q513 -1051 560 -1066Q608 -1080 658 -1083Q709 -1087 757 -1080V-845Q710 -859 649 -854Q588 -849 538 -822Q489 -797 457 -756Q425 -716 409 -664Q393 -612 393 -550V0Z"/>
+              <path id="letter-f" d="M233 0V-1090Q233 -1131 235 -1181Q238 -1231 252 -1282Q266 -1332 304 -1373Q351 -1426 406 -1446Q462 -1466 515 -1468Q568 -1470 607 -1470H742V-1266H617Q550 -1266 517 -1232Q484 -1198 484 -1146V0ZM60 -884V-1080H742V-884Z"/>
+              <path id="letter-y" d="M281 480 489 -91 493 77 22 -1080H284L611 -237H547L868 -1080H1121L515 480Z"/>
+              <path id="letter-a" d="M442 30Q324 30 244 -14Q163 -59 121 -133Q80 -207 80 -297Q80 -374 105 -436Q130 -498 183 -544Q236 -590 322 -621Q386 -642 472 -659Q557 -676 661 -691Q764 -706 881 -723L791 -673Q791 -779 742 -830Q693 -880 577 -880Q508 -880 441 -847Q375 -815 348 -735L118 -808Q159 -943 272 -1027Q385 -1110 577 -1110Q721 -1110 831 -1064Q940 -1018 995 -911Q1025 -853 1031 -793Q1037 -734 1037 -662V0H816V-230L851 -189Q776 -75 681 -22Q585 30 442 30ZM493 -170Q572 -170 628 -198Q684 -226 717 -265Q750 -304 761 -337Q781 -382 784 -441Q787 -500 787 -538L863 -516Q750 -498 673 -485Q596 -472 543 -461Q491 -450 451 -436Q410 -420 382 -401Q355 -382 341 -357Q327 -332 327 -300Q327 -261 346 -232Q365 -203 402 -186Q439 -170 493 -170Z"/>
+              <path id="letter-l" d="M160 0V-1470H412V0Z"/>
+              <path id="letter-t" d="M778 0Q670 21 565 18Q461 15 379 -20Q297 -55 254 -133Q216 -205 214 -279Q212 -353 212 -447V-1380H463V-461Q463 -398 465 -348Q466 -298 485 -267Q521 -209 600 -203Q679 -196 778 -210ZM20 -884V-1080H778V-884Z"/>
+              <path id="letter-s" d="M559 30Q357 30 232 -61Q107 -152 80 -317L337 -356Q355 -278 418 -233Q481 -188 577 -188Q659 -188 704 -220Q749 -252 749 -310Q749 -345 732 -366Q715 -387 657 -408Q600 -428 479 -460Q345 -495 265 -537Q185 -578 151 -636Q116 -693 116 -775Q116 -877 168 -953Q221 -1028 317 -1069Q413 -1110 542 -1110Q668 -1110 766 -1071Q864 -1032 924 -960Q984 -888 998 -791L741 -745Q732 -810 682 -849Q631 -887 547 -892Q466 -897 416 -868Q366 -840 366 -788Q366 -758 386 -737Q407 -716 470 -695Q532 -674 658 -642Q786 -609 862 -566Q938 -524 972 -465Q1007 -406 1007 -322Q1007 -158 888 -64Q769 30 559 30Z"/>
+            </defs>
+            <g transform="translate(0 1500)">
+              <use href="#letter-R" x="-116"/>
+              <use href="#letter-e" x="1143"/>
+              <use href="#letter-v" x="2243"/>
+              <use href="#letter-i" x="3291"/>
+              <use href="#letter-e" x="3795"/>
+              <use href="#letter-w" x="4895"/>
+              <use href="#letter-c" x="6772"/>
+              <use href="#letter-o" x="7830"/>
+              <use href="#letter-d" x="9005"/>
+              <use href="#letter-e" x="10176"/>
+              <use href="#letter-period" x="11276"/>
+            </g>
+            <g transform="translate(0 3610)">
+              <use href="#letter-V" x="-116"/>
+              <use href="#letter-e" x="986"/>
+              <use href="#letter-r" x="2126"/>
+              <use href="#letter-i" x="2865"/>
+              <use href="#letter-f" x="3369"/>
+              <use href="#letter-y" x="4063"/>
+              <use href="#letter-a" x="5453"/>
+              <use href="#letter-l" x="6542"/>
+              <use href="#letter-e" x="7046"/>
+              <use href="#letter-r" x="8186"/>
+              <use href="#letter-t" x="8925"/>
+              <use href="#letter-s" x="9731"/>
+              <use href="#letter-period" x="10750"/>
+            </g>
+          </svg>
+        </h1>
+        <p>Find security issues in GitHub code, verify Web3 alerts and test fixes before you export them.</p>
         <div class="hero-actions">
-          <a class="cta" href="#/dashboard/github"><svg class="icon" aria-hidden="true"><use href="#repo-icon"/></svg>Review a project</a>
-          <a class="cta outline" href="#/dashboard/web3"><svg class="icon" aria-hidden="true"><use href="#box-icon"/></svg>Check Web3</a>
+          <a class="cta" id="start-review" href="#/dashboard/github">Open dashboard <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
+          <a class="cta outline" href="#/dashboard/web3"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#box-icon"/></svg>Check Web3</a>
         </div>
         <a class="walkthrough" href="#/how">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg>
@@ -31,9 +83,10 @@
         <h2 tabindex="-1" id="how">How it works</h2>
         <p>Follow a finding from the first check to an approved patch. The included examples work offline.</p>
         <figure class="sample">
-          <figcaption><svg class="icon" aria-hidden="true"><use href="#file-icon"/></svg>Example fix <code>alerts.py</code></figcaption>
-          <code class="minus">− logger.info(email)</code>
-          <code class="plus">+ logger.info("[REDACTED]")</code>
+          <figcaption><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#file-icon"/></svg>alerts.py <span>Example fix</span></figcaption>
+          <code><span>6</span>def log_contact(logger, email):</code>
+          <code class="minus"><span>7</span>−   logger.info(email)</code>
+          <code class="plus"><span>7</span>+   logger.info("[REDACTED]")</code>
         </figure>
       </div>
       <div class="instructions">
@@ -49,16 +102,44 @@
 </div>
 <section id="connection" role="alert" hidden>
   <h2 id="connection-message"></h2>
+  <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
   <button id="restart" class="primary" hidden>Start a new session</button>
   <a href="#/">Back to home</a>
 </section>
 <input id="sol-upload" type="file" accept=".sol" hidden>
 <div id="transfer" role="status" hidden></div>
+<dialog id="guide-dialog" aria-labelledby="guide-title">
+  <button id="close-guide" aria-label="Close guide" autofocus><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#close-icon"/></svg></button>
+  <h2 id="guide-title">Review guide</h2>
+  <h3>Choose a source</h3>
+  <p>For your own repository, confirm permission, load its revision and choose Run checks. To explore offline, use Run example project.</p>
+  <h3>Read the priority</h3>
+  <p>Estimated priorities help you decide what to inspect first. They don’t measure exploitability.</p>
+  <dl>
+    <dt class="priority" data-level="high">High</dt><dd>Data logging or a misrouted alert</dd>
+    <dt class="priority" data-level="medium">Medium</dt><dd>Production settings</dd>
+    <dt class="priority" data-level="low">Low</dt><dd>Recorded audit samples</dd>
+    <dt class="priority" data-level="unrated">Unrated</dt><dd>No severity or priority estimate available</dd>
+  </dl>
+  <h3>Verify and export</h3>
+  <p>Suggest a fix and run Recheck. For ALERT-PATH, run the Fuji recording in Web3, then choose Test with this project in GitHub. Approve a passing change to download the patch. Your source stays unchanged.</p>
+  <button class="primary" id="guide-done">Got it <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#check-icon"/></svg></button>
+</dialog>
 <template id="web-controls">
+  <div class="board-links">
+    <a id="home-link" href="#/"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#home-icon"/></svg>Home</a>
+    <details id="help-menu">
+      <summary id="help-toggle" aria-label="Help" aria-controls="help-items"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#help-icon"/></svg>Help <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#down-icon"/></svg></summary>
+      <div id="help-items">
+        <button id="review-guide" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#guide-icon"/></svg>Review guide</button>
+        <a href="#/how"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#play-icon"/></svg>Offline walkthrough</a>
+      </div>
+    </details>
+  </div>
   <div id="source-bar" hidden>
     <h2><svg class="icon" aria-hidden="true"><use id="source-icon" href="#repo-icon"/></svg><span id="source-name"></span></h2>
     <button id="source-toggle" aria-expanded="false" aria-controls="source-inputs">
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#sliders-icon"/></svg>
       <span>Edit inputs</span>
     </button>
   </div>

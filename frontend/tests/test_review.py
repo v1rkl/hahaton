@@ -211,6 +211,42 @@ def test_reproposal_preserves_pair_until_web3_replacement(board, switch):
     assert not cleared["review"]["can_export"] and not board.dispatch("export")["ok"]
 
 
+@pytest.mark.parametrize("end", ["error", "cancel"])
+def test_interrupted_renewal_cannot_approve(board, end):
+    original = link_project(board)
+    if end == "error":
+        board.engine.fail.add("link")
+        board.run("propose", id="a", provider="local", text="")
+    else:
+        board.engine.hold.add("link")
+        assert board.dispatch("propose", id="a", provider="local", text="")["ok"]
+        wait_for(lambda: not board.owner.poll(0)["active"] or board.engine.calls[-1].action == "link")
+        assert board.state()["link_pending"]
+        pending = board.engine.calls[-1]
+        board.run("cancel")
+    tab = board.state()
+    assert not (tab["link"] or tab["check"] or tab["review"]["can_accept"])
+    assert not review(board, "accept", key=original["review"]["key"])["ok"]
+    assert not board.dispatch("recheck")["ok"]
+    assert not board.dispatch("export")["ok"]
+    board.run("run", "web3", mode="recorded", text="")
+    if end == "cancel":
+        pending.release.set()
+        wait_for(pending.done.is_set)
+    fresh = board.state()
+    assert not (fresh["link_pending"] or fresh["link"] or fresh["check"])
+    assert not fresh["review"]["can_export"]
+
+
+def test_rejected_replacement_clears_consent(board):
+    link_project(board)
+    board.engine.fail.add("propose")
+    tab = board.run("propose", id="a", provider="grok", text="linked", consent=True)
+    assert not (tab["preview"] or tab["analysis"] or tab["link"])
+    assert not board.dispatch("analyze", id="a", text="linked", consent=True)["ok"]
+    assert not board.dispatch("export")["ok"]
+
+
 def test_successful_other_rule_proposal_retires_link(board):
     board.engine.data["run"]["facts"].append(dict(id="c", rule="LOG-DATA", fixable=True))
     link_project(board)

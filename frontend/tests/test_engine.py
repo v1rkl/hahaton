@@ -80,6 +80,31 @@ def test_local_checks_and_recorded_fuji(owner):
     assert not cleared["link"] and not cleared["link_pending"]
 
 
+def test_replacement_requires_fresh_preview_and_approval(owner):
+    api, _ = owner
+    local = execute(api, "run", mode="local_project", text="")
+    alert = next(f["id"] for f in local["facts"] if f["rule"] == "ALERT-PATH")
+    execute(api, "select", id=alert)
+    execute(api, "propose", provider="local", text="", id=alert)
+    web = execute(api, "run", "web3", mode="recorded", text="")
+    linked = execute(api, "link", web3_generation=web["generation"])
+    old_key = linked["review"]["key"]
+    assert execute(api, "review", op="accept", key=old_key)["review"]["can_export"]
+    preview = execute(api, "preview", id=alert, text="Verify alerts")
+    assert preview["preview"]["safe_payload"]["actual"] == [1, 0, 0, 0, 0, 0, 0]
+
+    changed = execute(api, "propose", provider="local", text="", id=alert)
+    assert changed["proposal"]["digest"] == old_key["digest"]
+    assert changed["preview"] is None and changed["check"] is None
+    assert not changed["review"]["can_export"]
+    assert not api.dispatch("analyze", dict(tab="github", generation=changed["generation"],
+                                            id=alert, consent=True, text="Verify alerts"))["ok"]
+    checked = execute(api, "recheck")
+    assert checked["check"]["after"] == [1, 1, 0, 0, 0, 1, 0]
+    assert not api.dispatch("review", dict(tab="github", op="accept", key=old_key))["ok"]
+    assert checked["review"]["can_accept"] and not checked["review"]["can_export"]
+
+
 def test_voice_provider_result_stays_a_draft(owner, monkeypatch):
     from backend import voice
 

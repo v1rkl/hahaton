@@ -167,7 +167,8 @@ def _metadata(client: httpx.Client, url: str, cancel: Cancelled) -> dict:
 
 
 def _resolve_revision(
-    client: httpx.Client, api: str, project: str, progress: Callable, cancel: Cancelled
+    client: httpx.Client, api: str, project: str, progress: Callable, cancel: Cancelled,
+    branch: str | None = None,
 ) -> str:
     progress("repository", project, 0)
     meta = _metadata(client, api, cancel)
@@ -178,7 +179,8 @@ def _resolve_revision(
     ):
         raise LoadError("needs_review", "Нужна точная ссылка на публичный проект.")
 
-    branch = meta.get("default_branch")
+    if branch is None:
+        branch = meta.get("default_branch")
     if (
         not isinstance(branch, str)
         or not branch.isprintable()
@@ -227,6 +229,8 @@ def load(
     emit: Callable[[dict], None],
     cancel: Cancelled,
     transport: httpx.BaseTransport | None = None,
+    *,
+    branch: str | None = None,
 ) -> Project:
     _check_cancel(cancel)
     if authorized is not True:
@@ -234,6 +238,14 @@ def load(
     match = _URL.fullmatch(url) if isinstance(url, str) else None
     if not match or match["repo"] in (".", "..") or url.lower().endswith(".git"):
         raise LoadError("needs_review", "Нужна ссылка https://github.com/owner/repo.")
+    if branch is not None and (
+        not isinstance(branch, str)
+        or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,239}", branch)
+        or ".." in branch
+        or any(not part or part.startswith(".") or part.endswith((".", ".lock"))
+               for part in branch.split("/"))
+    ):
+        raise LoadError("needs_review", "Некорректное имя ветки GitHub.")
     project = match["project"]
     api = f"https://api.github.com/repos/{project}"
 
@@ -259,7 +271,7 @@ def load(
             timeout=10,
             headers={"Accept-Encoding": "identity", "User-Agent": "AEGIS"},
         ) as client:
-            rev = _resolve_revision(client, api, project, progress, cancel)
+            rev = _resolve_revision(client, api, project, progress, cancel, branch)
             progress("zipball", rev, 2)
             location = _archive_url(client, api, project, rev, cancel)
             progress("download", project, 3)

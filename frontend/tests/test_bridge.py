@@ -99,8 +99,30 @@ def board():
         b.session.close()
 
 
+@pytest.mark.parametrize("repo", ["tree/project", "owner/tree"])
+def test_tree_in_repository_name_is_not_a_branch_separator(board, repo):
+    root = "https://github.com/" + repo
+    board.run("load", authorized=True, url=root + "/tree/release/stable")
+    assert board.engine.calls[-1].payload["url"] == root
+    assert board.engine.calls[-1].payload["branch"] == "release/stable"
+
+
+@pytest.mark.parametrize("suffix,branch", [
+    (".git", None), ("/", None), (".git/", None),
+    ("/tree/main", "main"), ("/tree/integration/aegis", "integration/aegis"),
+])
+def test_repository_links_keep_the_exact_approved_input(board, suffix, branch):
+    url = URL + suffix
+    tab = board.run("load", authorized=True, url=url)
+    assert tab["url"] == url
+    payload = board.engine.calls[-1].payload
+    assert payload["url"] == URL and payload.get("branch") == branch
+    assert not board.dispatch("run", mode="github", authorized=True, url=URL, rev="abc", text="")["ok"]
+
+
 def test_load_authorization_url_and_revision(board):
-    for url in (URL + "?secret=1", URL + "/tree/main", URL + "#x", "https://github.com.evil/a/b",
+    for url in (URL + "?secret=1", URL + "/tree/", URL + "/tree/../main", URL + "/tree/a//b",
+                URL + "/tree/main?token=x", URL + "#x", "https://github.com.evil/a/b",
                 "http://github.com/a/b", "https://name:key@github.com/a/b", "https://github.com/a/.."):
         assert not board.dispatch("load", url=url, authorized=True)["ok"]
     for permission in (False, 1, "true"):

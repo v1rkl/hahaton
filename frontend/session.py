@@ -29,6 +29,7 @@ class Tab:
     run_id: str = ""
     rev: str = ""
     url: str = ""
+    branch: str = ""
     mode: str = ""
     code: str = ""
     message: str = ""
@@ -146,6 +147,8 @@ class Session:
                 return
             fields = ("agent", "action", "target", "status")
             row = {k: event[k] if isinstance(event.get(k), str) else "" for k in fields}
+            if op.action == "load" and row["action"] == "branch":
+                self.tabs[op.tab].branch = row["target"]
             row.update({k: event[k] for k in ("done", "total") if type(event.get(k)) is int})
             self.seq += 1
             self.events.append(dict(row, tab=op.tab, rev=op.rev, seq=self.seq, run_id=op.run_id,

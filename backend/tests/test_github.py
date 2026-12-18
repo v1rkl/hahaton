@@ -118,6 +118,20 @@ def test_rejects_noncanonical_url_without_io(hub, url):
     assert hub.requests == hub.events == []
 
 
+def test_requested_branch_is_pinned_instead_of_default(hub):
+    hub.responses[API] = lambda: httpx.Response(200, json={**META, "default_branch": "main"})
+    hub.responses[API + "/branches/main"] = lambda: httpx.Response(404)
+    result = hub.load(branch="release/stable")
+    assert result["ok"] and result["rev"] == SHA
+    assert hub.requests == [API, BRANCH, ZIPBALL, DOWNLOAD]
+
+
+@pytest.mark.parametrize("branch", ["", "../main", "a//b", "x?token=1", "x%2Fy", "main.lock", 5])
+def test_bad_branch_never_falls_back_to_default(hub, branch):
+    assert hub.load(branch=branch)["code"] == "needs_review"
+    assert hub.requests == []
+
+
 def test_cannot_load_github_into_web3(hub):
     assert hub.load(tab="web3", rev="tx")["code"] == "needs_review"
     assert hub.requests == []

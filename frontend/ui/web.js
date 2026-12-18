@@ -224,6 +224,13 @@
   function statusMessage(data) {
     if (!data.message || ['done','ready','idle','started'].includes(data.code)) return '';
     if (data.code === 'cancelled') return 'Check stopped.';
+    // Only these fixed preview hints are safe to show alongside an existing result.
+    if (data.code === 'needs_review') {
+      if (data.message === 'Enter a plain question of up to 300 characters without secrets.')
+        return 'Use up to 300 characters. Leave out secrets and pasted code.';
+      if (data.message === 'Remove project file names from the question.')
+        return 'Remove project file names from your question and preview it again.';
+    }
     // Load and Run start with an empty tab. Later actions keep the findings,
     // but their terminal snapshot does not identify which action failed.
     if (data.facts?.length || data.selected || Object.keys(data.summary || {}).length ||
@@ -297,12 +304,16 @@
     const current = () => version === routeVersion && request === selection &&
       $('mode').value === 'solidity' && generation === snapshot.tabs.web3.generation;
     input.value = '';
+    const reject = async message => {
+      if (snapshot.tabs.web3.filename) await send('discard',{generation});
+      if (version === routeVersion && request === selection) notify(message);
+    };
     input.onchange = () => {
       const file = input.files[0];
       input.value = '';
       if (!file || !current()) return;
       if (!/\.sol$/i.test(file.name) || !file.size || file.size > 256*1024) {
-        notify('Choose one non-empty .sol file of at most 256 KiB.');
+        reject('Choose one non-empty .sol file of at most 256 KiB.');
         return;
       }
       const reader = new FileReader();
@@ -313,7 +324,7 @@
         // send() takes the action lock synchronously until the upload is acknowledged.
         send('choose',{name:file.name,body:reader.result.split(',')[1],generation});
       };
-      reader.onerror = () => { if (current()) notify('Could not read the file. Choose it again.'); };
+      reader.onerror = () => { if (current()) reject('Could not read the file. Choose it again.'); };
       reader.onloadend = () => {
         if (version !== routeVersion || selection !== request) return;
         pendingFile = '';
@@ -324,16 +335,25 @@
     input.click();
   }
 
+  function validRepository(url) {
+    const match = /^https:\/\/github\.com\/(?=[A-Za-z0-9-]{1,39}\/)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/([\w.-]+)(?:\/tree\/([\w.-][\w./-]{0,239}?))?\/?$/.exec(url);
+    if (!match) return false;
+    const branch = match[2], repo = branch ? match[1] : match[1].replace(/\.git$/, '');
+    if (!repo || repo.length > 100 || /^\.{1,2}$|\.git$/i.test(repo)) return false;
+    return !branch || (/^\w/.test(branch) && !branch.includes('..') &&
+      branch.split('/').every(part => part && !part.startsWith('.') && !/(\.lock|\.)$/.test(part)));
+  }
+
   function inputs(id, t, setup) {
     const git = id === 'github';
     const url = $('url').value.trim(), tx = $('tx').value.trim();
     const action = git ? 'Run checks' : $('mode').value === 'solidity' ? 'Check file' : 'Check transaction';
     if ($('run').lastChild.textContent !== action) $('run').lastChild.textContent = action;
-    const badUrl = git && url && !/^https:\/\/github\.com\/[a-zA-Z\d](?:[a-zA-Z\d-]{0,37}[a-zA-Z\d])?\/(?!\.{1,2}\/?$)[\w.-]{1,100}\/?$/.test(url);
+    const badUrl = git && url && !validRepository(url);
     const badTx = !git && $('mode').value === 'fuji' && tx && !/^0x[\da-fA-F]{64}$/.test(tx);
     if (badUrl) $('load').disabled = true;
     if (badTx) $('run').disabled = true;
-    const error = badUrl ? 'Use a GitHub URL like https://github.com/owner/project.' :
+    const error = badUrl ? 'Use https://github.com/owner/project or a link ending in /tree/branch.' :
       badTx ? 'Enter 0x followed by the 64 hexadecimal digits of the Fuji transaction.' : '';
     if (validation.textContent !== error) {
       validation.textContent = error;
@@ -485,6 +505,10 @@
     renderSetup(id === 'github',view.setup);
     renderSource(id,t);
     if (view.phase === 'loaded') $('empty-message').textContent = 'Choose Run checks to review the loaded revision.';
+    if (view.phase === 'empty') {
+      const source = t.branch ? 'Branch ' + t.branch : 'This revision';
+      $('empty-message').textContent = source + ' has no eligible source files. Paste a /tree/branch link or choose Run example project.';
+    }
     if (!$('source-bar').hidden && !view.warning && !t.message && !state.active &&
         !['empty','unread'].includes(view.phase)) {
       $('status').textContent = t.facts?.length ? 'Review findings' : 'Check complete';

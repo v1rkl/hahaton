@@ -11,8 +11,10 @@ from .session import Operation, Session, SOL_LIMIT, Tab
 
 # pywebview can resolve attributes by dotted name. Keep authority off the exposed object.
 _CALLERS = WeakKeyDictionary()
-_REPO = re.compile(r"https://github\.com/[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?/"
-                   r"(?!\.{1,2}/?$)[A-Za-z0-9_.-]{1,100}/?")
+_REPO = re.compile(
+    r"(?P<root>https://github\.com/(?=[A-Za-z0-9-]{1,39}/)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/)"
+    r"(?P<repo>[A-Za-z0-9_.-]{1,104})(?:/tree/(?P<branch>[A-Za-z0-9_][A-Za-z0-9_./-]{0,239}?))?/?"
+)
 _TX = re.compile(r"0x[0-9a-fA-F]{64}")
 _VERSIONED = ("run", "select", "preview", "analyze", "propose", "link", "recheck", "export")
 
@@ -169,12 +171,25 @@ def _dispatch(s, action, name, args):
         return _start(s, name, action, {})
     if action == "load":
         url = args.get("url")
-        if name != "github" or not isinstance(url, str) or not _REPO.fullmatch(url):
+        match = _REPO.fullmatch(url) if isinstance(url, str) else None
+        if name != "github" or not match:
+            return "invalid"
+        branch = match["branch"]
+        repo = match["repo"] if branch else match["repo"].removesuffix(".git")
+        if repo in ("", ".", "..") or len(repo) > 100 or repo.lower().endswith(".git"):
+            return "invalid"
+        if branch and (".." in branch or any(
+            not part or part.startswith(".") or part.endswith((".", ".lock"))
+            for part in branch.split("/")
+        )):
             return "invalid"
         if args.get("authorized") is not True:
             return "declined"
         s.tabs[name] = Tab(generation=tab.generation + 1, run_id=uuid.uuid4().hex, url=url, mode=name)
-        return _start(s, name, action, dict(url=url, authorized=True))
+        payload = dict(url=match["root"] + repo, authorized=True)
+        if branch:
+            payload["branch"] = branch
+        return _start(s, name, action, payload)
     if action == "run":
         return _run(s, name, tab, args)
     if tab.link_pending and action in ("preview", "analyze", "propose", "recheck", "link", "export"):
@@ -200,6 +215,7 @@ def _run(s, name, tab, args):
                 or args.get("url") != tab.url):
             return "stale"
         new.url, new.rev = tab.url, tab.rev
+        new.branch = tab.branch
         new.file_count, new.partial, new.skipped = tab.file_count, tab.partial, tab.skipped
     elif name == "web3":
         if mode == "solidity" and s.solidity:

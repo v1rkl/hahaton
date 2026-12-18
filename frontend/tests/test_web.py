@@ -145,6 +145,14 @@ def test_solidity_bytes_only(client):
     assert session.engine.calls[-1].payload["body"] == b"x" * SOL_LIMIT
 
 
+def test_rejected_replacement_cannot_run_previously_selected_bytes(client):
+    client.start()
+    client.run("choose", "web3", name="Last.sol", body="WA==")
+    assert not client.dispatch("choose", "web3", name="Empty.sol", body="")["ok"]
+    assert not client.poll()["tabs"]["web3"]["filename"]
+    assert not client.dispatch("run", "web3", mode="solidity", text="")["ok"]
+
+
 def test_expiry_capacity_and_cancel_only_observed_operation(client):
     client.start()
     owner = client.server.sessions[client.token]

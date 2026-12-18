@@ -167,6 +167,15 @@ test('local dashboard with the real Engine', async t => {
     await page.keyboard.press('Enter');
     await dashboard(page, 'github');
     await checkGuide(page);
+    for (const suffix of ['/tree/integration/aegis', '.git', '/']) {
+      await page.fill('#url','https://github.com/v1rkl/hahaton' + suffix);
+      assert.ok(await page.isDisabled('#load'));
+      await page.check('#permission');
+      assert.ok(await page.isEnabled('#load'),suffix);
+    }
+    await page.fill('#url','https://github.com/v1rkl/hahaton/tree/../main');
+    await page.check('#permission');
+    assert.ok(await page.isDisabled('#load'));
     await page.fill('#url', 'https://github.com/incomplete');
     assert.ok(await page.isVisible('#input-error'));
     assert.equal(await page.getAttribute('#url','aria-describedby'),'input-error');
@@ -224,7 +233,11 @@ test('local dashboard with the real Engine', async t => {
     await disclosure(page, false);
     assert.equal(await page.innerText('#status'), 'No files checked');
     github.file_count = 0;
+    github.branch = 'main';
     await page.locator('#status', {hasText: 'No source files'}).waitFor();
+    assert.ok(await page.isDisabled('#run'));
+    assert.match(await page.innerText('#empty-message'), /main/);
+    assert.ok(await page.isEnabled('#local-project'));
     github.file_count = 1;
     github.code = 'error';
     await page.waitForSelector('#status.warn');
@@ -603,11 +616,12 @@ test('local dashboard with the real Engine', async t => {
   });
 
   await scenario('previous Grok previews never restore consent or a missing task', 1000, async page => {
-    let enabled = true, previewText, failedAnalysis = false;
+    let enabled = true, previewText, failedAnalysis = false, rejection = '';
     // Simulate a configured provider retaining an old preview. No model calls.
     await page.route('**/api/poll', async route => {
       const state = await (await route.fetch()).json();
       state.grok = enabled;
+      if (rejection) Object.assign(state.tabs.github, {code:'needs_review', message:rejection});
       if (previewText) state.tabs.github.preview = {safe_payload: {text:previewText}};
       if (failedAnalysis) Object.assign(state.tabs.github, {
         code:'unavailable', message:'private provider details', generation:state.tabs.github.generation + 1,
@@ -667,6 +681,13 @@ test('local dashboard with the real Engine', async t => {
     assert.doesNotMatch(await page.innerText('#status'), /Check that demo_project|GitHub|private provider/i);
     assert.match(await page.innerText('#findings'), /LOG-DATA/);
     await noSuccess(page, '#analyze');
+    failedAnalysis = false;
+    rejection = 'Enter a plain question of up to 300 characters without secrets.';
+    await page.waitForResponse('**/api/poll');
+    await page.waitForResponse('**/api/poll');
+    assert.match(await page.innerText('#status'),/300/);
+    rejection = 'Remove project file names from the question.';
+    await page.locator('#status.warn',{hasText:/file names/}).waitFor();
     enabled = false;
     await page.waitForSelector('#preview',{state:'hidden'});
   });
@@ -674,6 +695,24 @@ test('local dashboard with the real Engine', async t => {
   await scenario('only the latest file wins and malformed Solidity gets useful guidance', 900, async (page, actions) => {
     await page.goto(url + '#/dashboard/web3');
     await dashboard(page, 'web3');
+    {
+      const file = {name:'Good.sol',mimeType:'text/plain',buffer:Buffer.from('contract Good {}')};
+      await choose(page, file);
+      await page.click('#run:enabled');
+      await page.click('#source-toggle');
+      await choose(page, []);
+      assert.ok(await page.isEnabled('#run'));
+      await choose(page, {...file, name:'Large.sol', buffer:Buffer.alloc(262145)});
+      await page.locator('#notice', {hasText:'256 KiB'}).waitFor();
+      assert.ok(await page.isDisabled('#run'));
+      await page.reload();
+      await dashboard(page,'web3');
+      assert.ok(await page.isDisabled('#run'));
+      assert.doesNotMatch(await page.innerText('#filename'), /Good/);
+      await choose(page, {...file, name:'New.sol'});
+      await page.waitForSelector('#run:enabled');
+      assert.match(await page.innerText('#filename'), /New/);
+    }
     const file = name => ({name, mimeType:'text/plain', buffer:Buffer.from('contract Broken {')});
     await choose(page, {...file('Existing.sol'),buffer:Buffer.from('contract Existing {}')});
     await page.waitForSelector('#run:enabled');
@@ -706,7 +745,7 @@ test('local dashboard with the real Engine', async t => {
       await page.waitForSelector('#run:enabled');
     }
     assert.deepEqual(actions.filter(x => x.action === 'choose').map(x => x.args.name),
-      ['Existing.sol','New0.sol','New1.sol']);
+      ['Good.sol','New.sol','Existing.sol','New0.sol','New1.sol']);
     await page.click('#run');
     await page.locator('#status.warn').waitFor();
     assert.match(await page.innerText('#status'),/syntax.*UTF-8/);

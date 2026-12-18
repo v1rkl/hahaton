@@ -105,6 +105,8 @@ Choose **Approve for export → Export .diff** to download `aegis.diff`. Approva
 
 ## Inside the dashboard
 
+To check this build, paste https://github.com/v1rkl/hahaton/tree/integration/aegis into the GitHub field. A repository URL without a branch uses the default branch. The dashboard accepts a trailing slash or a clone URL ending in `.git`. Check the branch and commit before running. If there are no eligible files, choose another branch or **Run example project**.
+
 **GitHub.** Paste a public repository URL you have permission to inspect. Choose **Load repository**, review the revision and eligible file count, then **Run checks**. The Engine inspects supported Python, JavaScript and TypeScript files, `config.production.json` and `audit.sample.jsonl`. Check the skipped files when assessing coverage. A repository with zero eligible files can still load successfully.
 
 **Web3.** Open a UTF-8 Solidity file up to 256 KiB, enter a Fuji transaction hash or replay the bundled recording. The Solidity check flags public or external functions that may change state and have no direct `emit`. These findings call for manual review. Transaction checks read role events and contract state. Cross-checking a GitHub fix requires a compatible `ROLE_FIELDS` mapping and matching Fuji evidence.

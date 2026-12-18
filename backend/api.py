@@ -228,6 +228,7 @@ class Engine:
                     emit,
                     cancelled,
                     self._transport,
+                    branch=payload.get("branch"),
                 )
                 data = {
                     "file_count": len(project.files),

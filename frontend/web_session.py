@@ -6,13 +6,13 @@ import time
 from pathlib import Path
 
 from .bridge import Bridge, _can_export
-from .session import Session, SOL_LIMIT
+from .session import Session, SOL_LIMIT, Tab
 
 
 EXPORT_TIMEOUT = 10
 _FIELDS = {
     "switch": (), "draft": ("text",), "cancel": ("operation",),
-    "choose": ("name", "body"), "load": ("url", "authorized"),
+    "choose": ("name", "body"), "discard": (), "load": ("url", "authorized"),
     "run": ("mode", "text", "url", "rev", "authorized", "tx"),
     "select": ("id",), "preview": ("id", "text"), "analyze": ("id", "text", "consent"),
     "propose": ("id", "text", "provider", "consent"),
@@ -74,11 +74,18 @@ class WebSession:
                     return _error("stale")
                 if active.action == "export":
                     return _error("busy")
-            if action == "choose":
+            if action in ("choose", "discard"):
+                if name != "web3":
+                    return _error("invalid")
                 if active:
                     return _error("busy")
-                file = _upload(args)
+                file = _upload(args) if action == "choose" else None
                 if not file:
+                    if s.solidity is not None:
+                        s.solidity = None
+                        s.tabs[name] = Tab(generation=generation + 1, mode="solidity")
+                    if action == "discard":
+                        return {"ok": True, "code": "done"}
                     return _error("invalid")
                 # Bridge captures the callback for this operation under the same lock.
                 previous = s.choose_file

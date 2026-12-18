@@ -265,7 +265,7 @@ function startBoard(api, browser = null) {
     if (action==='propose' && args.provider==='local') return $('local');
     if (action==='review') return $(args.op) || document.querySelector(`[data-op="${args.op}"]`);
     if (action==='select') return [...$('findings').children].find(row=>row.dataset.finding===args.id);
-    return $({dictate:'mic',cancel:'stop'}[action] || action);
+    return $({dictate:'mic',cancel:'stop',discard:'choose'}[action] || action);
   }
   function beginFeedback(action,args) {
     clearFeedback();
@@ -400,7 +400,7 @@ function startBoard(api, browser = null) {
     text('filename',reading ? 'Reading ' + reading + '…' : t.filename || 'One file up to 256 KiB');
     enable('load',available && source().authorized && source().url);
     enable('choose',available); enable('recorded',available);
-    enable('mode',available); enable('run',available && canCheck && !dirty);
+    enable('mode',available); enable('run',available && canCheck && !noSources && !dirty);
     enable('mic',available && !dirty);
     enable('share',available && !dirty && !state.review.connected);
     enable('invite',available && !dirty && !state.review.connected);
@@ -470,7 +470,7 @@ function startBoard(api, browser = null) {
     $('status').parentElement.classList.toggle('quiet',!!(view.setup && !active && !view.warning && !message));
     text('revision', t.rev ? (git() && t.mode!=='local_project'?'SHA  ':'Rev  ') + String(t.rev).slice(0,12) : '');
     $('revision').title = String(t.rev || '');
-    text('coverage',view.coverage);
+    text('coverage',[t.branch,view.coverage].filter(Boolean).join(' · '));
     const skipped = t.skipped || [];
     show('skips',skipped.length);text('skipped-count',`${skipped.length} skipped`);
     if(changed('skip',skipped)) $('skipped').replaceChildren(...skipped.map(s=>

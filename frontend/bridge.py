@@ -258,9 +258,10 @@ def _finding(s, name, tab, action, args):
         if tab._link_revs and s.demo:
             # FakeEngine supplies a one-off comparison, never a persistent link.
             tab.clear_link()
-        elif tab._link_revs and not _fuji_eligible(s, name, tab):
-            # A different rule removes the Engine's link only on success.
-            # Cancellation leaves that outcome unknown until the next run.
+        elif tab._link_revs:
+            # Engine retires the old patch's evidence even for an identical diff.
+            # Remember the requested revisions, never the old result or consent.
+            tab.link = None
             tab.link_pending = True
             tab.clear_preview()
         tab.invalidate()
@@ -269,7 +270,7 @@ def _finding(s, name, tab, action, args):
     return _start(s, name, action, payload)
 
 
-def _verify(s, name, tab, action, args):
+def _verify(s, name, tab, action, args, *, auto_recheck=True):
     if not tab.proposal:
         return "forbidden"
     web = s.tabs["web3"]
@@ -292,10 +293,10 @@ def _verify(s, name, tab, action, args):
         tab.suspend_link()
     else:
         tab.invalidate()
-    return _start(s, name, action, payload)
+    return _start(s, name, action, payload, auto_recheck=auto_recheck)
 
 
-def _start(s, name, action, payload):
+def _start(s, name, action, payload, *, auto_recheck=False):
     """Caller holds s.lock. Only one operation may publish to this session."""
     tab = s.tabs[name]
     s.number += 1
@@ -303,7 +304,7 @@ def _start(s, name, action, payload):
     s.active = op
     tab.code, tab.message = "started", ""
     payload.update(tab=name, rev=op.rev, run_id=op.run_id)
-    asyncio.run_coroutine_threadsafe(_execute(s, op, payload), s.loop)
+    asyncio.run_coroutine_threadsafe(_execute(s, op, payload, auto_recheck), s.loop)
     return "started"
 
 
@@ -315,7 +316,7 @@ def _settle(s, op, code, message=""):
         s.active = None
 
 
-async def _execute(s, op, payload):
+async def _execute(s, op, payload, auto_recheck):
     try:
         with s.lock:
             if not s.current(op):
@@ -339,7 +340,7 @@ async def _execute(s, op, payload):
                 return
             if result.get("ok") is not True or result.get("code") != "done":
                 if op.action == "propose":
-                    # The Engine explicitly declined the edit, retaining the original pair.
+                    # A returned failure leaves no proposal to verify.
                     tab.link_pending = False
                 code = result.get("code")
                 if code not in ("needs_review", "cancelled", "unsupported", "declined", "unavailable"):
@@ -356,7 +357,16 @@ async def _execute(s, op, payload):
                     raise ValueError
                 _apply(s, tab, op, payload, data, rev)
                 _settle(s, op, "done")
-                if op.action == "link":
+                if op.action == "propose" and tab._link_revs:
+                    # Renew only the previously selected pair, under the same lock.
+                    # A replacement still needs a fresh, user-initiated Recheck.
+                    args = {"web3_generation": s.tabs["web3"].generation}
+                    code = _verify(s, op.tab, tab, "link", args, auto_recheck=False)
+                    if code != "started":
+                        if not tab.link_pending:
+                            tab.suspend_link()
+                        tab.code = code
+                elif op.action == "link" and auto_recheck:
                     _verify(s, op.tab, tab, "recheck", {})
                 return
             patch = result["data"]["patch_bytes"]
@@ -441,6 +451,7 @@ def _apply(s, tab, op, payload, data, rev):
         if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
             raise ValueError
         tab.rev, tab.facts, tab.summary = rev, facts, summary
+        tab.partial = tab.partial or summary.get("partial") is True
         tab.skipped = data.get("skipped", tab.skipped)
         if ids:
             tab.selected = ids[0]
@@ -469,8 +480,9 @@ def _apply(s, tab, op, payload, data, rev):
             tab.proposal = {k: data[k] for k in ("id", "digest", "diff_preview", "source")}
             tab.provider = payload["provider"]
             if tab.link_pending:
-                tab.clear_link()
                 tab.link_pending = False
+                if not _fuji_eligible(s, op.tab, tab):
+                    tab.clear_link()
     elif action == "link":
         pair = payload["project_rev"], payload["tx_rev"]
         if pair != (tab.rev, s.tabs["web3"].rev):

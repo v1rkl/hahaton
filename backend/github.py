@@ -19,13 +19,15 @@ _MAX_DOWNLOAD = 15 * 1024**2
 _MAX_DECLARED = 40 * 1024**2
 _MAX_ENTRIES = 2_000
 _MAX_FILES = 200
-_MAX_FILE = 256 * 1024
+MAX_FILE_BYTES = 256 * 1024
 _MAX_TOTAL = 5 * 1024**2
 
 _URL = re.compile(
     r"https://github\.com/(?P<project>(?=[a-zA-Z0-9-]{1,39}/)"
     r"[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*/(?P<repo>[a-zA-Z0-9_.-]{1,100}))"
 )
+CONFIG_NAME = "config.production.json"
+SAMPLE_NAME = "audit.sample.jsonl"
 _SOURCES = {
     "bash",
     "c",
@@ -325,6 +327,8 @@ def _skip_reason(name: str) -> str | None:
         return "Excluded file"
     if parts[-1].endswith((".min.js", ".min.css", ".bundle.js")):
         return "Excluded file"
+    if parts[-1] in (CONFIG_NAME, SAMPLE_NAME):
+        return None
     if parts[-1].rpartition(".")[2] not in _SOURCES or "." not in parts[-1]:
         return "Not a source file"
     return None
@@ -352,7 +356,7 @@ def _read_sources(
 
         if len(files) >= _MAX_FILES:
             reason = "200 file limit"
-        elif entry.file_size > _MAX_FILE:
+        elif entry.file_size > MAX_FILE_BYTES:
             reason = "Larger than 256 KiB"
         elif entry.file_size > budget:
             reason = "5 MiB limit"
@@ -366,7 +370,7 @@ def _read_sources(
         if len(body) != entry.file_size:
             raise zipfile.BadZipFile("Truncated entry")
         budget -= len(body)
-        reason = _content_filter(body)
+        reason = content_filter(body)
         if reason:
             skipped.append({"file": name, "reason": reason})
         else:
@@ -375,7 +379,7 @@ def _read_sources(
     return Project(rev, files, partial, skipped)
 
 
-def _content_filter(body: bytes) -> str | None:
+def content_filter(body: bytes) -> str | None:
     try:
         body.decode("utf-8")
     except UnicodeDecodeError:

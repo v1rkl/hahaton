@@ -456,3 +456,183 @@ def test_timeout_does_not_expose_exception_details(hub):
 def test_archive_rejected_if_multiple_root_directories(hub):
     hub.zip = archive([("a/src/test.py", b"ok"), ("b/other.py", b"unexpected")])
     assert hub.load()["code"] == "needs_review"
+
+
+def run_project(hub, rev=SHA, *, emit=None, mode="github", tab="github"):
+    payload = {"run_id": "new-run", "tab": tab, "rev": rev, "mode": mode, "text": ""}
+    return asyncio.run(hub.engine.execute("run", payload, emit or hub.events.append, hub.cancel))
+
+
+def test_load_keeps_only_the_two_review_inputs_among_json_files(hub):
+    hub.zip = archive(
+        [
+            ("p/app/config.production.json", b'{"debug":true}'),
+            ("p/logs/audit.sample.jsonl", b'{"alerted":false}'),
+            ("p/config.development.json", b"private"),
+            ("p/logs/audit.jsonl", b"private"),
+            ("p/vendor/config.production.json", b"private"),
+            ("p/secrets/audit.sample.jsonl", b"private"),
+        ]
+    )
+    assert hub.load()["data"]["file_count"] == 2
+    assert set(hub.engine._projects["github"].files) == {
+        "app/config.production.json",
+        "logs/audit.sample.jsonl",
+    }
+
+
+def test_run_uses_the_loaded_revision_and_preserves_coverage(hub):
+    hub.zip = archive(
+        [
+            ("p/src/app.py", 'print("🔐", email)\n'),
+            ("p/src/ok.ts", b"const count: number = 1;"),
+            ("p/lib/config.production.json", b'{"debug":true,"other":"not-public"}'),
+            ("p/large.ts", bytes(256 * 1024 + 1)),
+            ("p/README.md", b"ignored"),
+        ]
+    )
+    loaded = hub.load()
+    assert loaded["ok"]
+    hub.events.clear()
+    result = run_project(hub)
+    assert result["ok"] and result["code"] == "done" and result["rev"] == SHA
+    assert hub.requests == [API, BRANCH, ZIPBALL, DOWNLOAD]
+    data = result["data"]
+    assert set(data) == {"facts", "skipped", "summary"}
+    assert data["skipped"] == loaded["data"]["skipped"]
+    assert data["summary"]["partial"] is True
+    assert data["summary"]["read"] == 3
+    assert {(f["rule"], f["file"], f["line"]) for f in data["facts"]} == {
+        ("LOG-DATA", "src/app.py", 1),
+        ("CONFIG", "lib/config.production.json", 1),
+    }
+    assert [e["done"] for e in hub.events] == [1, 2, 3]
+    assert [e["target"] for e in hub.events] == [
+        "src/app.py",
+        "src/ok.ts",
+        "lib/config.production.json",
+    ]
+    for e in hub.events:
+        assert set(e) == {"agent", "action", "target", "status", "done", "total"}
+        assert e["total"] == 3
+    assert "not-public" not in json.dumps([result, hub.events])
+    assert run_project(hub)["data"] == data
+    assert run_project(hub, "other")["code"] == "needs_review"
+    assert run_project(hub, tab="web3")["code"] == "needs_review"
+
+
+def test_github_never_substitutes_local_files(hub):
+    assert run_project(hub, "")["code"] == "needs_review"
+    for entries in [[("p/README.md", "ok")], [("p/app.go", "package main")]]:
+        hub.zip = archive(entries)
+        assert hub.load()["ok"]
+        result = run_project(hub)
+        assert not result["ok"] and result["code"] == "unsupported"
+        assert result["rev"] == SHA
+
+
+def test_run_stops_immediately_on_cancel_and_does_not_publish_spans(hub):
+    hub.zip = archive([("p/a.py", "print(email)"), ("p/b.py", "print(phone)")])
+    assert hub.load()["ok"]
+    hub.events.clear()
+
+    def stop(event):
+        hub.events.append(event)
+        hub.cancel.set()
+
+    result = run_project(hub, emit=stop)
+    assert result["code"] == "cancelled" and result["rev"] == SHA
+    assert [e["target"] for e in hub.events] == ["a.py"]
+    assert not hub.engine._spans
+
+
+def test_local_demo_is_independent_and_has_no_github_fallback(hub, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    local = run_project(hub, "", mode="local_project")
+    assert local["ok"] and local["code"] == "done" and len(local["rev"]) == 64
+    assert not hub.requests
+    data = local["data"]
+    assert data["summary"]["read"] == data["summary"]["eligible"] == 3
+    assert data["summary"]["source"] == "demo_project/"
+    assert data["summary"]["actual"] == [1, 0, 0, 0]
+    assert not data["summary"]["partial"] and not data["skipped"]
+    assert {(f["rule"], f["file"]) for f in data["facts"]} == {
+        ("LOG-DATA", "demo_project/alerts.py"),
+        ("ALERT-PATH", "demo_project/alerts.py"),
+        ("CONFIG", "demo_project/config.production.json"),
+        ("LOG-SAMPLE", "demo_project/audit.sample.jsonl"),
+    }
+    assert all(f["line"] > 0 for f in data["facts"])
+    assert "logger.info(" not in json.dumps([local, hub.events])
+    assert run_project(hub, local["rev"])["code"] == "needs_review"
+    hub.zip = archive([("p/real.py", b"print(1)")])
+    assert hub.load()["ok"]
+    assert run_project(hub, SHA, mode="local_project") == local
+    real = run_project(hub)
+    assert real["rev"] == SHA and not real["data"]["facts"]
+    assert real["data"]["summary"]["read"] == 1
+
+
+def test_github_replays_role_fields_and_checks_an_optional_nested_audit_file(hub):
+    hub.zip = archive(
+        [
+            ("p/checks/alerts.py", 'ROLE_FIELDS = {"v1":"new_role","v2":"new_role"}'),
+            ("p/sample/audit.sample.jsonl", '{"version":"v1","new_role":"admin","alerted":false}'),
+        ]
+    )
+    assert hub.load()["ok"]
+    data = run_project(hub)["data"]
+    assert data["summary"]["actual"] == [1, 0, 0, 0]
+    assert {f["rule"] for f in data["facts"]} == {"ALERT-PATH", "LOG-SAMPLE"}
+
+
+def test_local_copy_without_log_has_its_own_revision_and_replays_the_fix(
+    hub, tmp_path, monkeypatch
+):
+    from backend import source
+
+    example = tmp_path / "demo_project"
+    example.mkdir()
+    monkeypatch.setattr(source, "DEMO_DIR", example)
+    path = example / "alerts.py"
+    path.write_text('ROLE_FIELDS = {"v1":"new_role","v2":"new_role"}')
+    before = run_project(hub, "", mode="local_project")
+    assert before["data"]["summary"]["actual"] == [1, 0, 0, 0]
+    (fact,) = before["data"]["facts"]
+    span = hub.engine._spans["local_project"][fact["id"]]
+    body = path.read_bytes()
+    path.write_bytes(body[: span.start] + b'"subject.role"' + body[span.end :])
+    after = run_project(hub, before["rev"], mode="local_project")
+    assert after["rev"] != before["rev"]
+    assert after["data"]["summary"]["actual"] == [1, 1, 0, 0]
+    assert not after["data"]["facts"] and not after["data"]["skipped"]
+    assert not hub.engine._spans["local_project"]
+
+
+def test_local_project_does_not_follow_links_outside_demo(hub, tmp_path, monkeypatch):
+    from backend import source
+
+    example = tmp_path / "demo_project"
+    example.mkdir()
+    monkeypatch.setattr(source, "DEMO_DIR", example)
+    private = tmp_path / "outside.py"
+    private.write_text("print(email)")
+    (example / "alerts.py").symlink_to(private)
+    result = run_project(hub, "", mode="local_project")
+    assert not result["ok"] and result["code"] == "needs_review"
+    assert str(tmp_path) not in str(result) and not hub.engine._projects
+
+
+def test_superseded_scan_cannot_publish_old_spans(hub):
+    hub.zip = archive([("p/before.py", "print(email)"), ("p/other.py", "print(phone)")])
+    assert hub.load()["ok"]
+
+    def reload_project(event):
+        assert event["target"] == "before.py"
+        hub.zip = archive([("p/after.py", "print(1)")])
+        assert hub.load()["ok"]
+
+    result = run_project(hub, emit=reload_project)
+    assert result["code"] == "cancelled"
+    assert not hub.engine._spans
+    assert run_project(hub)["data"]["facts"] == []

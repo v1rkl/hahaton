@@ -1,3 +1,104 @@
+# AEGIS · этап 02 · проверка кода, конфигурации и уведомлений
+
+Codex продолжил работу в чистой `feat/agents` от `83dde77`. После `git fetch origin`
+локальная и удалённая ветки совпадали. До изменений прошли 87 тестов. Новые
+проверки сначала воспроизвели пропуск JSON и JSONL при импорте и ответ
+`unavailable` на `run`.
+
+## Что изменилось
+
+- `backend/api.py` запускает `run` во вкладке GitHub. Режим `github` использует
+  байты из успешного `load` при точном совпадении `rev`. Новый `run_id` допустим.
+  Без подходящих файлов возвращается `unsupported`. Отмена и смена операции
+  не публикуют частичный результат. Режим `local_project` доступен без загрузки.
+- `backend/github.py` допускает два дополнительных имени в любых разрешённых
+  подпапках. На них распространяются прежние фильтры и лимиты.
+- `backend/source.py` проверяет Python через AST и JS/JSX/TS/TSX через Tree-sitter.
+  LOG-DATA учитывает прямые аргументы. CONFIG проверяет верхний уровень
+  `config.production.json`. У каждого файла есть событие Source. ID зависит
+  от ревизии, правила, пути и диапазона. Исходники и диапазоны UTF-8
+  `[start, end)` остаются в Python в `Engine._projects[mode]` и
+  `Engine._spans[mode][id]`. В дашборд передаётся номер строки с единицы.
+- `backend/replay.py` извлекает единственный однозначный литерал `ROLE_FIELDS`.
+  ALERT-PATH сверяет четыре синтетические выдачи с ролью получателя.
+  При неоднозначности `fields` и `actual` равны `null`, правка пути не предлагается.
+  LOG-SAMPLE независимо проверяет до 100 физических строк суммарно по
+  `audit.sample.jsonl`. Некорректные строки входят в лимит. Изменять историю
+  журнала не предлагается. Проверка пути работает и без журнала.
+- `summary.eligible` считает подходящие файлы среди переданных сканеру,
+  `read` — успешно обработанные, `rules` — выполненные проверки. Лимиты импорта,
+  ошибки разбора и неполное чтение журнала отражаются в `partial` и `skipped`.
+  Загруженный код не исполняется. Grok API и роли Grok не менялись.
+- Учебные данные лежат в `demo_project/alerts.py`, `demo_project/config.production.json`
+  и `demo_project/audit.sample.jsonl`. Тесты находятся в `backend/tests/test_github.py`
+  и `backend/tests/test_source.py`. Отчёт обновлён в `docs/agent-handoff.md`.
+
+## Проверки
+
+В корне клона выполнены `git status --short --branch`, `git remote get-url origin`,
+`git log -3 --oneline` и `git fetch origin`.
+
+```sh
+source .venv/bin/activate
+python --version
+uv pip check
+python -m pytest backend/tests -q
+python -m pytest -q
+python -m compileall -q backend
+uvx --offline ruff check --no-cache backend demo_project
+uvx --offline ruff format --check --no-cache --line-length 100 backend
+```
+
+Python 3.12.16. В обоих запусках pytest прошли 134 теста. Проверки зависимостей,
+компиляции и Ruff прошли.
+
+**Живой GitHub.** Для `https://github.com/v1rkl/hahaton` вызов `load` вернул
+`done`, `file_count=0` и SHA `49ea0007ff32efa93ebacdcdd36ae080f1a90697`.
+В `main` только README. Вызов `run(mode="github")` вернул `unsupported` с тем же
+SHA до и после запуска локального примера. В `main` ничего не публиковалось.
+
+**Только на тестовых данных.** Для прямой проверки Engine можно выполнить
+из корня клона в активной среде следующую команду.
+
+```sh
+python - <<'PYTHON'
+import asyncio
+from threading import Event
+from backend.api import Engine
+
+payload = dict(run_id="demo", tab="github", rev="", mode="local_project", text="")
+result = asyncio.run(Engine().execute("run", payload, print, Event()))
+print(result["data"]["summary"])
+for fact in result["data"]["facts"]:
+    print(fact["rule"], fact["file"], fact["line"])
+PYTHON
+```
+
+Обработано 3 из 3 файлов, пропусков нет. LOG-DATA указывает на `alerts.py:7`,
+ALERT-PATH на `alerts.py:3`, CONFIG и LOG-SAMPLE на строку 1 своих файлов.
+В копии замена только значения v2 на `subject.role` по сохранённому диапазону
+изменила результат с `[1, 0, 0, 0]` на `[1, 1, 0, 0]`. Исчез только ALERT-PATH.
+В тестах также проверены эмодзи перед аргументом, CRLF, комментарии, строки,
+сложные выражения, чистый файл, неоднозначная схема, отмена и смена ревизии.
+
+На ZIP с учебными файлами через `httpx.MockTransport` проверены `load` и `run`
+в цепочке `Bridge.dispatch → Engine.execute → Bridge.poll` с мостом дашборда
+из `2076272`. Получены четыре факта с файлами и строками, три события чтения
+и выбранный ID. Реальное окно pywebview не запускалось.
+
+## Ограничения и продолжение
+
+В `2076272` интерфейс отправляет `mode="github"`. Мост без предварительной
+загрузки возвращает `stale` и отклоняет смену непустой ревизии. Для отдельной
+кнопки **Local project** дашборду нужен новый запуск с пустым `rev` без привязки
+к URL и SHA GitHub. В ответе Engine возвращает SHA-256 учебных файлов,
+`summary.source="demo_project/"` и пути с этим префиксом. Файлы `frontend/`
+не менялись. Код дашборда и рабочую ветку не объединяли.
+
+Следующий этап разработки — `03-Mazed.txt`. Сборка M и таймеры не запускались.
+
+---
+
 # AEGIS · этап 01 · Engine и импорт GitHub
 
 Codex работал в `feat/agents` от `origin/main` на `49ea000`. Первый коммит

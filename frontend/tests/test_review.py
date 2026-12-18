@@ -203,6 +203,9 @@ def test_share_cannot_spawn_two_reviewers_or_revive_a_closed_window(board):
     board.run("share")
     assert len(children) == 2
     board.session.release_reviewer(first)
+    retired = first.poll(0)
+    assert not retired["review"]["connected"] and not retired["tabs"]["github"]["facts"]
+    assert children[1].poll(0)["tabs"]["github"]["facts"]
     assert not review(board, "accept", who=first)["ok"]
     assert review(board, "accept", who=children[1])["ok"]
 
@@ -216,3 +219,38 @@ def test_advice_only_has_no_actionable_change_request(board):
     for action in ("retest", "fuji", "changes", "accept"):
         assert not review(board, action, who=board.reviewer)["ok"]
     assert board.state()["review"]["status"] == "pending"
+
+
+@pytest.mark.parametrize("action", ["share", "invite"])
+def test_edit_invalidates_preview_without_interrupting_reviewer_startup(board, action):
+    board.project()
+    board.run("preview", id="a", text="before")
+    opened, release = threading.Event(), threading.Event()
+
+    def delayed():
+        opened.set()
+        return release.wait(2)
+
+    board.session.open_reviewer = board.session.invite = delayed
+    assert board.dispatch(action)["ok"] and opened.wait(2)
+    try:
+        assert board.dispatch("draft", text="edited")["ok"]
+        assert board.state()["preview"] is None
+        assert board.owner.poll(0)["active"]["action"] == action
+        assert not board.dispatch("share")["ok"]
+    finally:
+        release.set()
+    wait_for(lambda: not board.owner.poll(0)["active"])
+    assert board.owner.poll(0)["review"] == {"shared": True, "connected": action == "share"}
+
+
+def test_closed_reviewer_cannot_poll_private_data(board):
+    proposal(board)
+    board.session.open_reviewer = lambda: True
+    board.run("share")
+    assert board.reviewer.poll(0)["tabs"]["github"]["facts"]
+    board.session.release_reviewer(board.reviewer)
+    state = board.reviewer.poll(0)
+    assert not state["review"]["connected"] and not state["events"]
+    assert not state["voice"]["text"] and not state["tabs"]["github"]["facts"]
+    assert not state["tabs"]["github"]["proposal"]

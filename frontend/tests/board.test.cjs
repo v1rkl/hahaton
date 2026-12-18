@@ -38,3 +38,15 @@ test('revoking the permission or changing the URL disables Run',()=>{
   assert.ok(!readyToRun(loaded,loaded.url,false));
   assert.ok(!readyToRun(loaded,loaded.url+'2',true));
 });
+
+test('only the matching operation can mark an agent as running',()=>{
+  const { eventState } = require('../ui/board.js');
+  const first = {run_id:'r',operation:10,status:'running'};
+  const second = {...first,operation:11};
+  assert.deepEqual(eventState(first,10,true),{current:true,status:'running'});
+  assert.deepEqual(eventState(first,null,true),{current:false,status:'started'});
+  assert.deepEqual(eventState(first,11,true),{current:false,status:'started'});
+  assert.deepEqual(eventState(first,11,false),{current:false,status:'started'});
+  assert.deepEqual(eventState(second,11,true),{current:true,status:'running'});
+  assert.deepEqual(eventState({...second,status:'done'},null,true),{current:false,status:'done'});
+});

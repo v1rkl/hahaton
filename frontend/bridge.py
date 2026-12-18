@@ -61,8 +61,12 @@ class Bridge:
         if type(seq) is not int:
             seq = 0
         with s.lock:
-            if caller == "local" and (not s.local_reviewer or s.local_reviewer() is not self):
-                caller = "expired"
+            if caller == "local" and (not _may_review(s, caller) or not s.local_reviewer
+                                      or s.local_reviewer() is not self):
+                # Before connection or after close, return only the empty UI shape.
+                return dict(seq=s.seq, events=[], role="reviewer", demo=s.demo, active=None,
+                            review=dict(shared=True, connected=False), voice=dict(version=0, tab="", text=""),
+                            tabs={name: _public(vars(Tab())) for name in s.tabs})
             owner = caller == "owner"
             tabs = {}
             for name, tab in s.tabs.items():
@@ -119,9 +123,12 @@ def _dispatch(s, action, name, args):
             if s.active and op.tab == name and op.action in ("preview", "analyze", "propose"):
                 s.stop()
             if tab.preview is not None and args.get("text") != tab._preview_text:
-                if s.active and s.active.tab == name:
-                    s.stop()
                 tab.clear_preview()
+                if s.active and op.tab == name:
+                    if op.action in ("share", "invite"):
+                        # Setup owns this generation and advances it on completion.
+                        return "done"
+                    s.stop()
                 tab.generation += 1
         return "done"
     if op:

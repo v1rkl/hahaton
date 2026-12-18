@@ -26,6 +26,11 @@ function readyToRun(t,url,permission) {
   return Boolean(permission && t.rev && t.url && url.trim() === t.url);
 }
 
+function eventState(event, activeOperation, last) {
+  const current = activeOperation != null && activeOperation === event.operation && last;
+  return {current, status:event.status==='running' && !current ? 'started' : event.status};
+}
+
 function startBoard(api) {
   const $ = id=>document.getElementById(id);
   const text = (id,val) => {
@@ -111,8 +116,8 @@ function startBoard(api) {
     enable('choose',available); enable('recorded',available);
     enable('mode',available); enable('run',available && canCheck && !dirty);
     enable('stop',Boolean(state.active) && !['share','invite'].includes(state.active.action)); enable('mic',available && !dirty);
-    enable('share',available && !state.review.connected);
-    enable('invite',available && !state.review.connected);
+    enable('share',available && !dirty && !state.review.connected);
+    enable('invite',available && !dirty && !state.review.connected);
     enable('url',available); enable('permission',available); enable('tx',available);
     enable('task',owner() && (!busy || state.active?.action === 'dictate'));
     const fact = (t.facts || []).find(f=>f.id===t.selected);
@@ -172,8 +177,7 @@ function startBoard(api) {
     list.replaceChildren(...events.map(e=>{
       const item=elem('div',null,'event');
       const progress=e.total!=null && e.done!=null ? ` ${e.done}/${e.total}`:'';
-      const latest = active === e.operation && e === events.at(-1);
-      const status = e.status==='running' && !latest ? 'started' : e.status;
+      const {current:latest,status} = eventState(e,active,e===events.at(-1));
       item.append(elem('b',e.agent),elem('span',status+progress,latest?'event-status current':'event-status'),
         elem('span',[e.action,e.target].filter(Boolean).join(' · ')),
         elem('time',`${(e.elapsed_ms/1000).toFixed(2)}s`));
@@ -332,5 +336,5 @@ function startBoard(api) {
   setInterval(poll,200);
 }
 
-if(typeof module!=='undefined' && module.exports) module.exports={merge,serial,voiceDraft,readyToRun};
+if(typeof module!=='undefined' && module.exports) module.exports={merge,serial,voiceDraft,readyToRun,eventState};
 if(typeof window!=='undefined') window.addEventListener('pywebviewready',()=>startBoard(window.pywebview.api),{once:true});

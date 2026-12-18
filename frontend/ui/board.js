@@ -101,7 +101,7 @@ function checkReport(test,facts) {
   return `${label} · Before: ${names(test.before)}  /  Remaining: ${names(test.after)}  /  Expected: ${names(test.expected)}`;
 }
 
-function startBoard(api) {
+function startBoard(api, browser = null) {
   const $ = id=>document.getElementById(id);
   const text = (id,val) => {
     const str = String(val ?? '');
@@ -123,7 +123,7 @@ function startBoard(api) {
     return true;
   };
 
-  let state, tab = 'github', edits = 0, pendingVoice, cache = {}, errorTimer;
+  let state, tab = browser?.tab() || 'github', edits = 0, pendingVoice, cache = {}, errorTimer;
   let sending = false, awaiting = false, lastConsent = '', dirty = false;
   const drafts = {github:'', web3:''};
   const titles = {
@@ -133,6 +133,7 @@ function startBoard(api) {
     stale:'The evidence changed. Review the current version and try again.',
     busy:'Finish or stop the active operation first.', unsupported:'This action is unavailable here.',
     error:'The request failed. Check your input and try again.',
+    timeout:'The download timed out. Check the current approval and try again.',
   };
   const current = ()=> state.tabs[tab];
   const owner = ()=>state.role === 'owner';
@@ -162,20 +163,30 @@ function startBoard(api) {
       if (result.ok && action === 'draft' && payload.text === drafts[payload.tab]) dirty=false;
       return result;
     } catch {
-      notify('The Python bridge could not receive the action. Check the app and try again.');
+      notify(browser ? 'Connection interrupted. Check the current result before trying again.' :
+        'The Python bridge could not receive the action. Check the app and try again.');
     } finally {
-      if (!quiet) sending=false;
-      await poll();
+      if (browser && !quiet) {
+        // The browser queues this read behind the dispatch and any earlier poll.
+        // Keep actions locked until the new generation has reached the UI.
+        await pollNow();
+        sending=false;
+        controls();
+      } else {
+        if (!quiet) sending=false;
+        await poll();
+      }
     }
   }
 
   function controls() {
     if (!state) return;
     const t=current(), web=state.tabs.web3;
-    const busy = Boolean(sending || state.active);
+    const busy = Boolean(sending || state.active || (browser && awaiting));
     const available = !busy && owner();
     const isSol = $('mode').value === 'solidity';
-    const hasFile = Boolean(t.filename);
+    const reading = browser?.readingFile();
+    const hasFile = Boolean(t.filename && !reading);
     const hasTx = /^0x[\da-f]{64}$/i.test($('tx').value.trim());
     const bundled = git() && t.mode==='local_project';
     const canCheck = git() ? validProject() : (isSol ? hasFile : hasTx);
@@ -185,7 +196,8 @@ function startBoard(api) {
     enable('local-project',available && !dirty);
     show('run',!git() || (!setup && !bundled));
     show('recorded',!git());
-    const stoppable = owner() && !!state.active && !['share','invite'].includes(state.active.action);
+    const stoppable = owner() && !!state.active && !['share','invite'].includes(state.active.action)
+      && !(browser && state.active.action==='export');
     show('stop',stoppable);
     enable('stop',stoppable);
     text('load-label',setup?'Load repository':validProject()?'Reload':'Load');
@@ -203,7 +215,7 @@ function startBoard(api) {
       'Confirm permission to continue reviewing this repository.');
     show('git-fields',git()); show('chain-fields',!git());
     show('choose',isSol); show('filename',isSol); show('tx',!isSol);
-    text('filename',t.filename || 'One file up to 256 KiB');
+    text('filename',reading ? 'Reading ' + reading + '…' : t.filename || 'One file up to 256 KiB');
     enable('load',available && source().authorized && source().url);
     enable('choose',available); enable('recorded',available);
     enable('mode',available); enable('run',available && canCheck && !dirty);
@@ -220,6 +232,10 @@ function startBoard(api) {
     $('analyze').classList.toggle('primary',!!t.preview && !t.analysis);
     $('propose').classList.toggle('primary',!!t.analysis && !t.proposal);
     enable('preview',eligible); enable('local',eligible);
+    if(browser) {
+      show('preview',state.grok);
+      browser.inputs(tab,t,setup);
+    }
     enable('analyze',eligible && t.preview && $('consent').checked);
     enable('propose',eligible && t.preview && $('consent').checked && t.analysis);
     enable('recheck',eligible && t.proposal);
@@ -393,7 +409,7 @@ function startBoard(api) {
         empty:['No source files found','Check the skipped files or choose another repository.','No files to check.'],
         unread:['No files were checked',t.skipped?.length?'Open the skipped files list to see why.':'Check the input and try again.','No results to review.'],
         checked:['No findings reported',t.partial?'Only part of this project was checked. Review skipped files above.':'See the coverage above for details.','No findings in this result.'],
-        loaded:['Ready to run',owner()?'Choose Run to start. You can type or dictate a task first.':'Waiting for the owner to run a check.','Results will appear after the check.'],
+        loaded:['Ready to run',owner()?(browser?'Choose Run to check the loaded revision.':'Choose Run to start. You can type or dictate a task first.'):'Waiting for the owner to run a check.','Results will appear after the check.'],
         waiting:owner()?['Choose an input',git()?'Confirm permission and load the repository.':'Choose a Solidity file, enter a Fuji hash or run the recorded example.','No findings yet.']:
           state.review.connected?['Waiting for a selection','The owner’s selected finding will appear here.','No findings yet.']:
           ['Review disconnected','Ask the owner to share the board again.','No active review.'],
@@ -459,7 +475,8 @@ function startBoard(api) {
       else if(r?.can_accept) hint=state.cloud?'Confirm the current check with the owner before accepting.':'Review the proposed diff and test results before accepting.';
       else if(t.check?.passed) hint='Waiting for the reviewer to accept the current result.';
       else if(t.proposal) hint=owner()?'Recheck the proposed fix before approval.':'The owner needs to run a recheck.';
-      else if(owner()) hint='Choose Local rule for an offline fix or preview what Grok would receive.';
+      else if(owner()) hint=browser && !state.grok ? 'Choose Local rule to see a suggested fix, then Recheck to test it.' :
+        'Choose Local rule for an offline fix or preview what Grok would receive.';
     }
     text('review-hint',hint);
     if(!r) return;
@@ -488,12 +505,18 @@ function startBoard(api) {
     text('role',owner()?'':state.cloud?'Remote reviewer':'Reviewer');
     for (const id of ['github','web3']) $(id).setAttribute('aria-pressed',String(tab===id));
     renderScope(t,view);renderEvidence(t,view);renderEvents(view.events);renderReview(t);controls();
+    browser?.render(state,tab,view);
   }
 
-  const poll=serial(async()=>{
+  async function pollNow(){
     try {
       const next = await api.poll(state?.seq || 0);
       if(!next.tabs?.[tab]) {text('status','Waiting for the shared board…');return;}
+      if(!state && browser) {
+        $('url').value=next.tabs.github.url || '';
+        $('permission').checked=false;
+        if(next.tabs.web3.mode==='fuji') $('mode').value='fuji';
+      }
       if(!state && next.demo && next.role==='owner' && !$('url').value) {
         $('url').value='https://github.com/example/demo';
       }
@@ -502,31 +525,63 @@ function startBoard(api) {
       if(draft!==null) {
         $('task').value=drafts[tab]=draft;pendingVoice=null;
       }
-      if(changed('view', [tab,state.seq,state.tabs,state.active,state.review,state.demo,state.role,state.voice])) draw();
-      else controls();
+      if(awaiting && browser) notify('');
       awaiting=false;
+      if(changed('view', [tab,state.seq,state.tabs,state.active,state.review,state.demo,state.role,state.voice,state.grok])) draw();
+      else controls();
     } catch(err) {
       if(!awaiting)notify('Dashboard connection interrupted. Retrying…');
       awaiting=true;
+      if(browser) controls();
     }
-  });
+  }
+  const poll=serial(pollNow);
   const switchTab=id=>{
+    if(browser) {
+      clearBrowserPreview();
+      if(!id) return;
+      if(!state) {tab=id;return;}
+      cache={};
+      if(id===tab) {poll();return;}
+    }
     if(!state || id===tab) return;
     pendingVoice=null;edits++;resetConsent();
     tab=id;cache={};$('task').value=drafts[tab];dirty=false;
     $('skips').open=false;
     draw();
-    if(owner())send('switch');
+    if(owner() && !browser)send('switch');
   };
-  for (const id of ['github','web3']) $(id).onclick=()=>switchTab(id);
+  function clearBrowserPreview(){
+    browser.invalidatePreview();
+    // A freshly requested preview can have the same content as the cleared one.
+    delete cache.view;
+    resetConsent();
+    if(state) {
+      for(const data of Object.values(state.tabs)) data.preview=data.analysis=null;
+    }
+    $('consent-pane').hidden=true;
+    $('consent-pane').open=false;
+    text('safe','');
+    text('analysis','');
+  }
+  for (const id of ['github','web3']) $(id).onclick=()=>browser ? browser.go(id) : switchTab(id);
   $('url').oninput=()=>{
     $('permission').checked=false;
-    resetConsent();
+    if(browser) clearBrowserPreview();
+    else resetConsent();
     controls();
   };
-  for (const id of ['permission','tx','mode','consent']) $(id).oninput=controls;
+  for (const id of ['permission','tx','mode','consent']) $(id).oninput=()=>{
+    if(browser && id!=='consent') clearBrowserPreview();
+    controls();
+  };
   $('task').oninput=()=>{
     drafts[tab]=$('task').value;edits++;pendingVoice=null;resetConsent();
+    if(browser) {
+      clearBrowserPreview();
+      controls();
+      return;
+    }
     dirty=true;send('draft',{text:drafts[tab]});
   };
   $('load').onclick=()=>send('load',source());
@@ -542,8 +597,17 @@ function startBoard(api) {
     pendingVoice={version:state.voice?.version||0,edits,tab};
     send('dictate');
   };
-  $('stop').onclick=()=>{pendingVoice=null;send('cancel');};
+  $('stop').onclick=()=>{
+    pendingVoice=null;
+    if(!browser) return send('cancel');
+    const active=state.active;
+    if(active) send('cancel',{tab:active.tab,generation:state.tabs[active.tab].generation,operation:active.operation});
+  };
   for(const name of ['share','invite','choose','recheck','export']) $(name).onclick=()=>send(name);
+  if(browser) $('choose').onclick=()=>{
+    clearBrowserPreview();
+    browser.choose(current().generation, send, notify, controls);
+  };
   $('link').onclick=()=>send('link',{web3_generation:state.tabs.web3.generation});
   const finding=()=>({id:current().selected,text:drafts[tab]});
   $('preview').onclick=()=>{resetConsent();$('consent-pane').open=true;send('preview',finding());};
@@ -554,7 +618,8 @@ function startBoard(api) {
   for (const id of ['assign','priority']) $(id).onchange=()=>review(id,$(id).value);
   for (const b of document.querySelectorAll('[data-op]')) b.onclick=()=>review(b.dataset.op);
   poll();
-  setInterval(poll,200);
+  setInterval(()=>{if(!browser || browser.visible())poll();},200);
+  return switchTab;
 }
 
 if(typeof module!=='undefined' && module.exports) module.exports={merge,serial,voiceDraft,readyToRun,eventState,boardView,comparisonIds,needsFuji,decisionScore,linkReport,checkReport};

@@ -1,8 +1,33 @@
 # AEGIS review dashboard
 
-A desktop UI for GitHub findings, Web3 evidence and patch review. Python owns the session, roles and native dialogs. The UI runs in an embedded webview with local HTML, CSS and JavaScript. No local server or JavaScript build is required.
+Use AEGIS in a browser or desktop window to review GitHub findings, Web3 evidence and proposed patches. Both use the Python Engine and the same HTML, CSS and JavaScript. No JavaScript build is required.
 
-## Try the dashboard
+## Open the website
+
+From the combined project root with Python 3.12 and an active virtual environment, run
+
+```bash
+python -m pip install -r frontend/requirements.txt -r backend/requirements.txt
+python -m frontend.web
+```
+
+If you have only `feat/dashboard`, you can run against the tested Engine revision in a separate directory without merging branches. From the repository root in an active Python 3.12 environment, run
+
+```bash
+git clone --no-checkout https://github.com/v1rkl/hahaton.git ../aegis-engine
+git -C ../aegis-engine checkout --detach 02d6a7de03a0345713112ab893050fa3753f616e
+python -m pip install -r frontend/requirements.txt -r ../aegis-engine/backend/requirements.txt
+export PYTHONPATH="$PWD/../aegis-engine"
+python -m frontend.web
+```
+
+Open [AEGIS](http://127.0.0.1:8787/) on the same machine. **Open dashboard** opens [GitHub](http://127.0.0.1:8787/#/dashboard/github). Choose **Local project** to check the bundled example immediately. [Web3](http://127.0.0.1:8787/#/dashboard/web3) offers a single Solidity file, a Fuji hash or **Run recorded Fuji**. See the [Engine walkthrough](#run-with-the-real-engine) below. Browser exports download an approved `aegis.diff`. Only the desktop app offers voice, sharing and native dialogs.
+
+- Use the exact printed loopback address. `--port 0` chooses a free port. Stop with Ctrl+C. This is a local tool. Do not expose it through a public proxy.
+- Browser Back, Forward and the AEGIS logo preserve the two workspaces. Refresh uses a session key in `sessionStorage` and requires fresh repository permission and model consent. Private tab notes are held in page memory. With `XAI_API_KEY` configured, the field becomes an optional Grok task and you can preview the payload before consenting. The local example and recording need no keys.
+- The server holds up to eight in-memory sessions. An idle session expires after 30 minutes without an action, once any operation finishes. Save approved downloads before closing the session or stopping the server.
+
+## Try the desktop demo
 
 Use a graphical desktop with Python 3.12. The commands below target macOS and a POSIX shell. Linux needs a supported pywebview GUI backend such as GTK with PyGObject and WebKitGTK. Run module commands from the repository root.
 
@@ -57,4 +82,12 @@ Use Node 22 for JavaScript tests. The Python suite uses local fixtures, simulate
 ```bash
 python -m pytest -q frontend/tests
 node --test frontend/tests/board.test.cjs
+```
+
+With the real Engine available, run the browser checks from the same directory. The suite starts its own loopback server and blocks external browser requests. Use Node 22 with Playwright and its Chromium browser installed. Point `PYTHON` or `CHROMIUM_PATH` at custom executables if necessary.
+
+```bash
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node frontend/tests/web.cjs
 ```

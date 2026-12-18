@@ -1,0 +1,54 @@
+<div id="home" hidden>
+  <div class="home-bar">
+    <a class="brand" id="home-brand" href="#/" aria-label="AEGIS home">AEGIS</a>
+    <div role="navigation" aria-label="Main">
+      <a id="home-github" href="#/dashboard/github">GitHub</a>
+      <a id="home-web3" href="#/dashboard/web3">Web3</a>
+      <a id="home-how" href="#/how">How it works</a>
+    </div>
+    <a class="cta" id="open-dashboard" href="#/dashboard/github">Open dashboard
+      <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg>
+    </a>
+  </div>
+  <div class="home-content" role="main">
+    <div class="hero">
+      <div>
+        <div class="kicker"><svg class="icon" aria-hidden="true"><use href="#shield-icon"/></svg>Blue team workspace</div>
+        <h1 id="headline" tabindex="-1">Review code.<br><span>Verify alerts.</span></h1>
+        <p>Find issues in a GitHub project, check Web3 events and test fixes before you export a patch.</p>
+        <div class="hero-actions">
+          <a class="cta" href="#/dashboard/github"><svg class="icon" aria-hidden="true"><use href="#repo-icon"/></svg>Review a project</a>
+          <a class="cta outline" href="#/dashboard/web3"><svg class="icon" aria-hidden="true"><use href="#box-icon"/></svg>Check Web3</a>
+        </div>
+      </div>
+      <div id="diagram"></div>
+    </div>
+    <section class="guide" aria-labelledby="how">
+      <h2 tabindex="-1" id="how">How it works</h2>
+      <p>Try the included project and recorded transaction. Both work offline.</p>
+      <ol>
+        <li>
+          <h3>Start with code</h3>
+          <p>In GitHub, choose <strong>Local project</strong> to scan the example. For your own public repository, paste its URL, confirm permission, load it and choose <strong>Run</strong>.</p>
+          <a href="#/dashboard/github">Open GitHub <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
+        </li>
+        <li>
+          <h3>Test a fix</h3>
+          <p>Select <strong>LOG-DATA</strong> in the example. Choose <strong>Local rule</strong>, then <strong>Recheck</strong>. Review the change and choose <strong>Accept</strong> to download it with <strong>Export .diff</strong>. Your source stays unchanged.</p>
+        </li>
+        <li>
+          <h3>Verify Web3 alerts</h3>
+          <p>In Web3, choose <strong>Run recorded Fuji</strong>. Return to GitHub, open <strong>ALERT-PATH</strong> in the example and choose <strong>Local rule</strong>, then <strong>Test with this project</strong>.</p>
+          <a href="#/dashboard/web3">Open Web3 <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
+        </li>
+      </ol>
+    </section>
+  </div>
+</div>
+<section id="connection" role="alert" hidden>
+  <h2 id="connection-message"></h2>
+  <button id="restart" class="primary" hidden>Start a new session</button>
+  <a href="#/">Back to home</a>
+</section>
+<input id="sol-upload" type="file" accept=".sol" hidden>
+<div id="transfer" role="status" hidden></div>

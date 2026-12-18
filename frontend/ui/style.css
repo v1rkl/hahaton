@@ -58,14 +58,23 @@ header {
   border-bottom: 1px solid var(--rule); gap: 20px;
 }
 .brand { font-weight: 720; font-size: 1.61rem; letter-spacing: -.036em; gap: 8px }
-nav { align-self: stretch; margin: 0 auto 0 2vw; gap: 2vw }
+/* Fluid Tabs: the two destinations share one indicator. */
+nav {
+  --tab-gap: 2vw;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--tab-gap);
+  position: relative; align-self: stretch; margin: 0 auto 0 2vw;
+}
 nav button {
   color: var(--muted); font-size: 1.06rem; border: 0; border-radius: 0;
   background: none; height: 100%; padding: 0 6px; position: relative;
 }
 nav button:focus-visible { outline-offset: -4px }
 nav button[aria-pressed=true] { color: var(--blue) }
-nav button[aria-pressed=true]::after { content: ''; position: absolute; inset: auto 0 -1px; height: 3px; background: var(--blue) }
+nav::after {
+  content: ''; position: absolute; left: 0; bottom: -1px; height: 3px;
+  width: calc((100% - var(--tab-gap)) / 2); background: var(--blue); pointer-events: none;
+}
+.web3 nav::after { transform: translateX(calc(100% + var(--tab-gap))) }
 #demo {
   font-size: .79rem; letter-spacing: .05em; background: #fff1c8; color: #774209;
   font-weight: 710; padding: 5px 9px; border-radius: 5px; gap: 5px; white-space: nowrap;
@@ -106,7 +115,11 @@ header .actions { gap: 5px }
 .input-shell { padding: 0 12px; gap: 10px; min-height: 40px }
 .input-shell > .icon { color: var(--muted) }
 .input-shell input { border: 0; background: none; outline: none; padding: 0; flex: 1; min-height: 36px }
-.input-shell:focus-within { outline: 2px solid #3156d3; outline-offset: 1px; border-color: transparent }
+.input-shell:focus-within {
+  outline: 2px solid var(--blue); outline-offset: -1px;
+  border-color: transparent; box-shadow: 0 0 0 4px var(--wash);
+}
+.input-shell:focus-within > .icon { color: var(--blue) }
 .task { padding-right: 4px }
 #mic { min-height: 30px; background: var(--paper); color: var(--muted); border-color: transparent; font-size: .9rem; padding: 4px 9px; gap: 5px }
 #mic:hover:enabled { color: var(--blue); background: var(--wash) }
@@ -132,6 +145,26 @@ header .actions { gap: 5px }
 .setup-view .intro { display:block; margin-bottom:30px }
 .setup-view .initial { display:inline }
 .setup-view .intro h2 { font-size: 2.64rem; letter-spacing: -.039em; line-height: 1.15; font-weight: 690 }
+.setup-view:not(.web3) #start-title {
+  position: relative; width: fit-content;
+}
+.setup-view:not(.web3) #start-title::before,
+.setup-view:not(.web3) #start-title::after {
+  content: ""; position: absolute; inset-inline: -4px; pointer-events: none;
+  background: currentColor;
+}
+.setup-view:not(.web3) #start-title::before { bottom: -5px; height: 1px; opacity: .25 }
+.setup-view:not(.web3) #start-title::after {
+  bottom: -6px; height: 3px; border-radius: 999px; transform: scaleX(0);
+}
+@media (hover: hover) {
+  .setup-view:not(.web3) #start-title:hover::after { transform: scaleX(1) }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .setup-view:not(.web3) #start-title,
+  .setup-view:not(.web3) #start-title::after { transition: transform .5s cubic-bezier(.22,1,.36,1) }
+  .setup-view:not(.web3) #start-title:hover { transform: translateY(-2px) }
+}
 .intro p { margin-top: 12px; font-size: 1.1rem; color: var(--muted); max-width: 48ch; text-wrap: pretty; line-height: 1.58 }
 .setup-view .scope,.setup-view #notice { grid-column: 1; min-width: 0 }
 .setup-view .scope { padding-block: 13px 0; min-height: 0 }
@@ -140,6 +173,33 @@ header .actions { gap: 5px }
   display: block; width: 110%; grid-column: 2; grid-row: 1; align-self: center; justify-self: center;
   mask-image: radial-gradient(ellipse closest-side,#000 76%,transparent 100%);
   -webkit-mask-image: radial-gradient(ellipse 52% 54%,#000 77%,transparent 100%);
+}
+.signals use,.shield-block,.web3 .shield-check { opacity: 0 }
+.web3 .shield-block { opacity: 1 }
+/* Animated Beam follows the illustration's existing connections. */
+@keyframes signal {
+  0% { opacity: 0; stroke-dashoffset: 18 }
+  6%,23% { opacity: 1 }
+  32%,100% { opacity: 0; stroke-dashoffset: -155 }
+}
+@keyframes draw-check { from { stroke-dashoffset: 56 } to { stroke-dashoffset: 0 } }
+@media (prefers-reduced-motion: no-preference) {
+  nav::after { transition: transform .34s cubic-bezier(.22,1,.36,1) }
+  .input-shell { transition: box-shadow .18s, border-color .18s }
+  .input-shell > .icon { transition: color .18s }
+  .signals use { stroke-dasharray: 14 190; animation: signal 4.8s linear infinite }
+  .signals use:nth-child(2) { animation-delay: .45s }
+  .signals use:nth-child(3) { animation-delay: 1.05s }
+  .signals use:nth-child(4) { animation-delay: 1.7s }
+  .shield-check,.shield-block { transition: opacity .2s }
+  .setup-view:not(.web3) .shield-check {
+    stroke-dasharray: 56; animation: draw-check .5s .1s cubic-bezier(.22,1,.36,1) backwards;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #tile,#middle-layer { transition: translate .48s cubic-bezier(.22,1,.36,1) }
+  #blueprint:hover #tile { translate: 0 -9px }
+  #blueprint:hover #middle-layer { translate: 0 -3px }
 }
 .setup-view .field { font-size: 1.04rem; margin-bottom: 8px }
 .task-label span { font-weight: 420; color: var(--muted) }
@@ -170,9 +230,21 @@ header .actions { gap: 5px }
 #status::before { content:''; display: inline-block; background: currentColor; width: 7px; height: 7px; border-radius: 50%; margin: 0 8px 1px 0 }
 #status::first-letter { text-transform: uppercase }
 #status.active,#operation { color: var(--blue); font-weight: 560 }
+#status.active::before,#operation::before {
+  content: ''; display: inline-block; vertical-align: -2px; margin: 0 8px 0 0;
+  width: 10px; height: 10px; border: 2px solid #c7d7ff; border-top-color: currentColor;
+  border-right-color: currentColor; border-radius: 50%; background: transparent;
+}
+@keyframes spin { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: no-preference) {
+  #status.active::before,#operation::before { animation: spin .85s linear infinite }
+}
 #stop { color: #aa3223; border-color: #e4b7b3; min-height:32px; padding: 4px 11px }
 #stop:enabled:not([aria-disabled=true]):hover { background-color: #fff3f1; color:#942617; border-color:#c25f55 }
-#revision { font-family: var(--mono); user-select: all; -webkit-user-select: all }
+#revision {
+  font: .88rem/1.5 var(--mono); background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 8px; user-select: all; -webkit-user-select: all;
+}
 #revision:empty,#coverage:empty { display: none }
 #skips { position: relative }
 #skipped {
@@ -208,7 +280,7 @@ summary { color: var(--blue); font-weight: 560 }
 .workspace {
   display: grid; grid-template-columns: minmax(200px,22fr) minmax(350px,51fr) minmax(245px,27fr);
   border: 1px solid var(--rule); border-radius: 12px; min-height: calc(100vh - 274px);
-  margin-bottom:22px; background: white;
+  margin-bottom:22px; background: white; box-shadow: 0 6px 24px #102f6e08;
 }
 .workspace > * { overflow-wrap: anywhere }
 .workspace h2 { gap: 9px }
@@ -233,6 +305,12 @@ summary { color: var(--blue); font-weight: 560 }
 #findings button[aria-disabled=true] { cursor:default }
 #findings button b { letter-spacing:-.01em; font-weight:640; max-width:100% }
 #findings button span,#path { font: .9rem/1.6 var(--mono); color: var(--muted); max-width: 100% }
+.location {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
+  color: var(--muted); padding: 4px 8px; border-radius: 6px; background: var(--paper);
+}
+.location .icon { width: 15px; height: 15px }
+#path { min-width: 0; user-select: all; -webkit-user-select: all }
 .titleline { justify-content: space-between; flex-wrap: wrap }
 #empty { display: grid; align-content: center; justify-items: center; text-align: center; padding: 35px 0; min-height: min(43vh,430px) }
 #empty svg { width: min(75%,200px); margin-bottom: 20px }
@@ -252,6 +330,9 @@ pre {
 #consent-pane .tick { margin: 12px 0 }
 #analysis,#recommend,#test-report,#link-report { margin-top: 14px; color: var(--muted) }
 #analysis:empty,#recommend:empty,#test-report:empty,#link-report:empty,#review-hint:empty { display: none }
+#recommend:not(:empty) { padding: 12px 14px; background: var(--paper); border-left: 3px solid #acc1f5 }
+#test-report:not(:empty) { padding: 10px 12px; border-radius: 7px; background: #eaf8f1 }
+#test-report.warn { background: #fff1ea; color: #982610 }
 #test-report,.plus { color: var(--green) }
 #test-report { font-weight: 590 }
 .plus { background: #e2f6ec }
@@ -261,23 +342,47 @@ pre {
 #evidence > .actions { margin-top: 16px }
 #events { max-height: min(34vh,17rem); overflow-y: auto }
 .event {
-  display: grid; grid-template-columns: minmax(0,1fr) max-content; gap: 2px 9px;
-  font-size: .91rem; align-items: baseline; padding: 9px 5px 9px 19px; min-height:4.25rem; color: var(--muted);
+  display: grid; grid-template-columns: minmax(0,1fr) auto max-content; gap: 2px 9px;
+  font-size: .91rem; align-items: baseline; padding: 9px 5px 9px 24px; min-height:4.25rem; color: var(--muted);
   position:relative;
 }
 .event::before {
   content:''; width:6px; height:6px; background:white;
-  border: 1.5px solid #8295bb; position:absolute; top:15px; left:1px; border-radius:50%;
+  border: 2px solid #8295bb; position:absolute; top:15px; left:3px; border-radius:50%;
 }
-.event:not(:last-child)::after { content:''; position:absolute; left:5px; top:28px; bottom:-10px; width:1px; background:var(--line) }
+.event:not(:last-child)::after {
+  content:''; position:absolute; left:7px; top:25px; bottom:-15px; width:2px;
+  background: linear-gradient(var(--blue),var(--blue)) top / 100% 0 no-repeat var(--line);
+}
+.event > :last-child { grid-column: 1 / -1 }
+.event-status { font-size: .86rem }
 .event.done::before { background: var(--green); border-color: var(--green) }
-.event.current::before { background: var(--blue); border-color: var(--blue) }
+.event.current::before { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 0 3px #dce6ff }
 .event.done .event-status { color:var(--green) }
 .event.current .event-status { color:var(--blue) }
 .event b { color: var(--ink); font-size: 1rem }
 .event time { text-align: right; font: .85rem var(--mono) }
+/* Animated Timeline highlights the path up to the hovered event. */
+@media (hover: hover) {
+  .event:has(~ .event:hover)::after { background-size: 100% 100% }
+  .event:not(.done):has(~ .event:hover)::before,
+  .event:not(.done):hover::before { border-color: var(--blue) }
+  .event:hover::before { transform: scale(1.2) }
+  .event:hover b { color: var(--blue) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event::after { transition: background-size .2s ease-out }
+  .event::before { transition: border-color .14s, transform .14s }
+  .event b { transition: color .14s }
+}
 #review { border-top: 1px solid var(--rule) }
 #review-state,#presence,#review-hint { font-size: .95rem; color: var(--muted) }
+#presence {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 20px;
+  background: var(--paper); font-size: .85rem; font-weight: 550;
+}
+#presence::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+#presence.connected { color: var(--green); background: #eaf8f1 }
 #review-hint { margin-top: 5px }
 #review-state { margin-top: 13px; color:var(--ink); font-weight:550 }
 #review-tools { margin-top:17px }
@@ -309,7 +414,7 @@ pre {
   .setup-view .task-label,.setup-view #start-actions { margin-top:19px }
   .brand { font-size:1.42rem; gap:5px }
   .brand svg { width:30px }
-  nav { gap:8px; margin-left:6px }
+  nav { --tab-gap: 8px; margin-left:6px }
   header button { padding-inline:9px }
   .chain-source { gap:6px }
 }
@@ -338,4 +443,9 @@ pre {
   #skips { position:static }
   #skipped { top:100%; width:100% }
 }
-@media (prefers-reduced-motion: reduce) { *, .setup-view #load .icon { transition: none } }
+@media (max-width: 520px) {
+  header { padding-bottom: 0 }
+  nav { order: 2; flex: 1 0 100%; margin: 0 }
+  .mic-label { display: none }
+}
+@media (prefers-reduced-motion: reduce) { button, .setup-view #load .icon { transition: none } }

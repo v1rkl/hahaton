@@ -45,7 +45,7 @@
   </header>
   <main>
     <section class="setup owner" aria-label="Check setup">
-      <div class="intro">
+      <div class="intro" id="intro">
         <h2 id="start-title">Review a repository</h2>
         <p id="start-hint"></p>
       </div>
@@ -71,7 +71,7 @@
         <input id="task" type="text" maxlength="2000" autocomplete="off" placeholder="What should the agents check?">
         <button id="mic" aria-label="Dictate task in English with Mazed" title="Dictate in English with Mazed">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg>
-          English · Mazed
+          <span class="mic-label">English · Mazed</span>
         </button>
       </div>
       <div id="start-actions">
@@ -89,6 +89,12 @@
     </section>
     <svg id="blueprint" viewBox="0 0 560 460" fill="none" aria-hidden="true">
       <defs>
+        <linearGradient id="tile-face" x1="0" x2="1" y1="0" y2="1">
+          <stop stop-color="#3873ff"/><stop offset="1" stop-color="#153fe8"/>
+        </linearGradient>
+        <radialGradient id="tile-shadow">
+          <stop stop-color="#2356ed" stop-opacity=".24"/><stop offset="1" stop-color="#2356ed" stop-opacity="0"/>
+        </radialGradient>
         <pattern id="grid" width="56" height="32" patternUnits="userSpaceOnUse">
           <path d="M0 0 56 32M0 32 56 0" stroke="#dee8fc" stroke-width=".8"/>
           <circle cx="28" cy="16" r="1.25" fill="#acc1f5"/>
@@ -111,20 +117,27 @@
         <path d="M147.5 164v122m265-122v122M280 85v96"/>
       </g>
       <g stroke="#4774fc" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M91 158v42l84 48M469 139v49l-84 48M103 320l46-26 57 32M457 320l-46-26-57 32"/>
+        <path id="repo-wire" d="M91 158v42l84 48"/>
+        <path id="code-wire" d="M469 139v49l-84 48"/>
+        <path id="file-wire" d="M103 320l46-26 57 32"/>
+        <path id="check-wire" d="M354 326l57-32 46 26"/>
         <path d="m91 200-42 24m420-36 42 24M185 335l-42 24v24m232-48 42 24v24"/>
+      </g>
+      <g class="signals" stroke="#1035ce" stroke-width="3.2" stroke-linecap="round">
+        <use href="#repo-wire"/><use href="#code-wire"/><use href="#file-wire"/><use href="#check-wire"/>
       </g>
       <use href="#junction" x="49" y="224"/><use href="#junction" x="511" y="212"/>
       <use href="#junction" x="143" y="383"/><use href="#junction" x="417" y="383"/>
       <use href="#cross" x="137" y="81"/><use href="#cross" x="417" y="77"/>
       <use href="#cross" x="280" y="420"/><use href="#cross" x="49" y="288"/><use href="#cross" x="511" y="288"/>
+      <ellipse cx="280" cy="323" rx="157" ry="76" fill="url(#tile-shadow)"/>
       <g transform="translate(280 286)" stroke="#668af8" stroke-width="1.4">
         <use href="#edge" fill="#c1d4ff"/>
         <use href="#plate" fill="#f3f7ff"/>
         <use href="#plate" transform="scale(.84)" fill="#e1ebff" stroke-dasharray="3 4"/>
         <path d="M74 43v11m8-16v11m8-15v11m8-16v11m8-16v11" stroke="#4167d9"/>
       </g>
-      <g transform="translate(280 226)" stroke="#416cfa" stroke-width="1.4">
+      <g id="middle-layer" transform="translate(280 226)" stroke="#416cfa" stroke-width="1.4">
         <use href="#edge" fill="#98b9ff"/>
         <use href="#plate" fill="#d6e5ff" fill-opacity=".92"/>
         <use href="#plate" transform="scale(.86)" fill="#c6d9ff" stroke-dasharray="3 4"/>
@@ -135,12 +148,13 @@
       </g>
       <g id="tile" transform="translate(280 163)">
         <use href="#edge"  fill="#1035ce" stroke="#0f35cc" stroke-width="1.5"/>
-        <use href="#plate" fill="#2455fc" stroke="#123ee2" stroke-width="1.6"/>
+        <use href="#plate" fill="url(#tile-face)" stroke="#123ee2" stroke-width="1.6"/>
         <use href="#plate" transform="scale(.91)" stroke="#86a8ff" stroke-width="1.3"/>
         <path d="m-98 31 16 9m6 3 6 3" stroke="#94bdff" stroke-width="3" stroke-linecap="round"/>
         <g transform="matrix(1 .57 -1 .57 0 -3) rotate(-17)">
           <path fill="white" d="M0-42Q15-33 36-32V-12Q36 26 0 47Q-36 26-36-12V-32Q-15-33 0-42"/>
-          <path d="m-16-2 12 12 21-24" stroke="#2455fc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="shield-check" d="m-16-2 12 12 21-24" stroke="#2455fc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+          <use class="shield-block" href="#box-icon" x="-25" y="-28" width="50" height="50" stroke="#2455fc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
         </g>
       </g>
       <g stroke="#2551eb" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round">
@@ -194,10 +208,15 @@
           <h3 id="empty-title">Review workspace</h3><p id="empty-message"></p>
         </div>
         <article id="evidence" hidden>
-          <div class="titleline"><h3 id="rule"></h3><span id="path"></span></div>
-          <p id="message"></p>
-          <div id="source-wrap"><h4>Source line</h4><div class="code-line"><span id="line" aria-hidden="true"></span><pre id="source"></pre></div></div>
-          <p id="recommend"></p>
+          <div id="finding-detail">
+            <div class="titleline">
+              <h3 id="rule"></h3>
+              <span class="location"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#file-icon"/></svg><span id="path"></span></span>
+            </div>
+            <p id="message"></p>
+            <div id="source-wrap"><h4>Source line</h4><div class="code-line"><span id="line" aria-hidden="true"></span><pre id="source"></pre></div></div>
+            <p id="recommend"></p>
+          </div>
           <section id="analysis-tools" class="owner">
             <div class="actions">
               <button id="preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>Preview for Grok</button>

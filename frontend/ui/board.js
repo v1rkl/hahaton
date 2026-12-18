@@ -115,6 +115,14 @@ function startBoard(api) {
     if (cls) node.className = cls;
     return node;
   };
+  // Prefer a line break at the directory boundary without changing the copied path.
+  function pathLabel(value) {
+    const node=elem('span');
+    const split=value.lastIndexOf('/')+1;
+    if(split) node.append(value.slice(0,split),elem('wbr'));
+    node.append(value.slice(split));
+    return node;
+  }
   const format = value => typeof value === 'string' ? value : JSON.stringify(value,null,2);
   const changed = (id,data) => {
     const key = JSON.stringify(data);
@@ -122,6 +130,12 @@ function startBoard(api) {
     cache[id] = key;
     return true;
   };
+  // Fade newly selected content once, even when the board keeps polling.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function reveal(id) {
+    if (reducedMotion.matches) return;
+    $(id).animate([{opacity: .25}, {opacity: 1}], {duration: 240, easing: 'cubic-bezier(.2,0,0,1)'});
+  }
 
   let state, tab = 'github', edits = 0, pendingVoice, cache = {}, errorTimer;
   let sending = false, awaiting = false, lastConsent = '', dirty = false;
@@ -282,6 +296,7 @@ function startBoard(api) {
     const result=$('chain-result');
     show('chain-result',!git() && fields.length);
     if(git() || !changed('summary',fields)) return;
+    if(fields.length) reveal('chain-result');
     const {rows,alerts}=summary;
     const hasEvents=Array.isArray(rows) && rows.every(r=>Number.isInteger(r?.index)) && Array.isArray(alerts);
     const cells=fields.filter(([k])=>!hasEvents || !['rows','alerts'].includes(k)).map(([k,v])=>{
@@ -348,9 +363,9 @@ function startBoard(api) {
       const {current:latest,status} = eventState(e,active,e===events.at(-1));
       item.classList.toggle('done',e.status==='done');
       item.classList.toggle('current',latest);
-      item.append(elem('b',e.agent),elem('span',status+progress,latest?'event-status current':'event-status'),
-        elem('span',[e.action,e.target].filter(Boolean).join(' · ')),
-        elem('time',`${(e.elapsed_ms/1000).toFixed(2)}s`));
+      item.append(elem('b',e.agent),elem('span',status+progress,'event-status'),
+        elem('time',`${(e.elapsed_ms/1000).toFixed(2)}s`),
+        pathLabel([e.action,e.target].filter(Boolean).join(' · ')));
       return item;
     }));
     if(!events.length) list.append(elem('p',state.cloud?'Activity stays on the owner’s laptop.':'Actions will appear here as agents report them.','hint'));
@@ -369,7 +384,7 @@ function startBoard(api) {
         const row=elem('button');
         row.type='button';
         row.dataset.finding=item.id;
-        row.append(elem('b',item.rule||item.id),elem('span',`${item.file || 'File'}:${item.line ?? '—'}`));
+        row.append(elem('b',item.rule||item.id),pathLabel(`${item.file || 'File'}:${item.line ?? '—'}`));
         row.onclick=()=>{
           if(row.getAttribute('aria-disabled')==='true' || current().selected===item.id) return;
           resetConsent();
@@ -410,6 +425,7 @@ function startBoard(api) {
     text('line',f.line ?? '');
     text('source',sourceLine);
     text('recommend',f.recommendation || '');
+    if(changed('selection',[t.run_id,t.selected])) reveal('finding-detail');
     const fixable=f.fixable!==false;
     show('analysis-tools',fixable);
     const key=JSON.stringify([tab,t.run_id,t.rev,t.selected,t.preview]);
@@ -437,6 +453,7 @@ function startBoard(api) {
   function renderReview(t){
     const r=t.review, shared=state.review.shared, connected=state.review.connected;
     text('presence',!shared?'Solo':connected?'Connected':'Disconnected');
+    $('presence').classList.toggle('connected',shared && connected);
     const canReview = shared ? !owner() && connected : owner();
     show('review-tools',canReview && t.selected && r?.key);
     const status={pending:'Awaiting review',accepted:'Accepted',changes:'Changes requested',retest:'Retest requested',fuji:'Fuji check requested'};
@@ -516,6 +533,7 @@ function startBoard(api) {
     tab=id;cache={};$('task').value=drafts[tab];dirty=false;
     $('skips').open=false;
     draw();
+    if(document.body.classList.contains('setup-view')) reveal('intro');
     if(owner())send('switch');
   };
   for (const id of ['github','web3']) $(id).onclick=()=>switchTab(id);

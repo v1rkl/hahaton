@@ -96,7 +96,7 @@ class _Aliases:
                 review["assignee"] if review.get("assignee") in _VALUES["assign"] else "unassigned",
                 review["priority"] if review.get("priority") in _VALUES["priority"] else "normal",
                 review["status"] if review.get("status") in _STATUSES else "pending",
-                review.get("can_accept") is True]
+                review.get("can_accept") is True, fact.get("fixable") is not False]
 
     def apply(self, bridge, command):
         tab, alias, op, value = command
@@ -117,16 +117,16 @@ def _tab(row):
                    "priority": "normal", "assignee": "unassigned"})
     if row is None:
         return tab
-    if not isinstance(row, list) or len(row) != 8:
+    if not isinstance(row, list) or len(row) != 9:
         raise ValueError
-    alias, file, line, passed, assignee, priority, status, can_accept = row
+    alias, file, line, passed, assignee, priority, status, can_accept, fixable = row
     if not (_number(alias) and _number(file) and type(line) is int and 0 <= line < 2**53
-            and (passed is None or type(passed) is bool) and type(can_accept) is bool
+            and (passed is None or type(passed) is bool) and type(can_accept) is bool and type(fixable) is bool
             and assignee in _VALUES["assign"] and priority in _VALUES["priority"]
             and status in _STATUSES):
         raise ValueError
     key = dict(id=f"F{alias}", run_id=f"R{alias}", digest=f"D{alias}", evidence_version=alias)
-    fact = dict(id=key["id"], rule="Finding", file=f"File {file}", line=line)
+    fact = dict(id=key["id"], rule="Finding", file=f"File {file}", line=line, fixable=fixable)
     tab.update(run_id=key["run_id"], facts=[fact], selected=key["id"], generation=alias,
                check={"passed": passed} if passed is not None else None)
     tab["review"].update(key=key, can_accept=can_accept, status=status,
@@ -181,6 +181,7 @@ class _Reviewer:
                 return denied
             command = [args["tab"], key["evidence_version"], args.get("op"), args.get("value")]
             if (not _valid_command(command) or
+                    (not tab["facts"][0]["fixable"] and command[2] not in ("assign", "priority")) or
                     (command[2] == "accept" and not tab["review"]["can_accept"])):
                 return denied
             view._pending = command

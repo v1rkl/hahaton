@@ -290,7 +290,7 @@ def test_untrusted_fields_never_become_wire_text_or_commands():
         "check": {"passed": "private"},
     }, "web3": {}}}
     assert share._Aliases().snapshot(state) == [
-        True, [1, 1, 0, None, "unassigned", "normal", "pending", False], None]
+        True, [1, 1, 0, None, "unassigned", "normal", "pending", False, True], None]
     for command in (["github", True, "accept", None], ["other", 1, "accept", None],
                     ["github", 1, "priority", "private"], ["github", 1, "export", None]):
         assert not share._valid_command(command)

@@ -4,7 +4,7 @@ import math
 import re
 import uuid
 from pathlib import Path
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, ref
 
 from .session import Operation, Session, SOL_LIMIT, Tab
 
@@ -50,20 +50,26 @@ class Bridge:
     def __init__(self, role, session, *, cloud=False):
         if role not in ("owner", "reviewer") or not isinstance(session, Session):
             raise ValueError("Invalid dashboard binding.")
-        _CALLERS[self] = session, ("owner" if role == "owner" else "cloud" if cloud else "local")
+        caller = "owner" if role == "owner" else "cloud" if cloud else "local"
+        with session.lock:
+            if caller == "local":
+                session.local_reviewer = ref(self)
+            _CALLERS[self] = session, caller
 
     def poll(self, seq):
         s, caller = _CALLERS[self]
         if type(seq) is not int:
             seq = 0
         with s.lock:
+            if caller == "local" and (not s.local_reviewer or s.local_reviewer() is not self):
+                caller = "expired"
             owner = caller == "owner"
             tabs = {}
             for name, tab in s.tabs.items():
                 review = tab.review.snapshot(tab, owner=owner, authorized=_may_review(s, caller))
                 tabs[name] = _public(vars(tab) | {"review": review})
             op = s.active
-            active = op and dict(tab=op.tab, action=op.action, run_id=op.run_id)
+            active = op and dict(tab=op.tab, action=op.action, run_id=op.run_id, operation=op.number)
             return dict(seq=s.seq, events=[e.copy() for e in s.events if e["seq"] > seq],
                         role="owner" if owner else "reviewer", demo=s.demo, active=active,
                         review=dict(shared=bool(s.review_mode), connected=s.review_connected),
@@ -77,6 +83,8 @@ class Bridge:
                 return dict(ok=False, code="invalid", run_id="")
             if s.closed:
                 code = "unavailable"
+            elif caller == "local" and (not s.local_reviewer or s.local_reviewer() is not self):
+                code = "forbidden"
             elif action == "review":
                 code = _review(s, caller, name, args)
             elif caller != "owner":
@@ -100,6 +108,9 @@ def _review(s, caller, name, args):
 
 def _dispatch(s, action, name, args):
     tab, op = s.tabs[name], s.active
+    if action == "cancel" and op and op.action in ("share", "invite"):
+        # Native window creation cannot be interrupted by cancelling its worker.
+        return "busy"
     if action in ("cancel", "draft", "switch"):
         if action == "cancel" or (op and op.action == "dictate"):
             s.stop()

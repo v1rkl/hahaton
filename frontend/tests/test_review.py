@@ -175,3 +175,44 @@ def test_selection_preserves_requested_checks_and_assignment_without_approval(bo
     board.run("propose", id="a", provider="local", text="", consent=False)
     board.run("recheck")
     assert not review(board, "accept", who=board.reviewer)["ok"]
+
+
+def test_share_cannot_spawn_two_reviewers_or_revive_a_closed_window(board):
+    proposal(board)
+    board.run("recheck")
+    opened, release = threading.Event(), threading.Event()
+    children = []
+
+    def delayed_open():
+        children.append(Bridge("reviewer", board.session))
+        opened.set()
+        return release.wait(2)
+
+    board.session.open_reviewer = delayed_open
+    assert board.dispatch("share")["ok"] and opened.wait(2)
+    try:
+        assert not board.dispatch("cancel")["ok"]
+        assert not board.dispatch("share")["ok"]
+    finally:
+        release.set()
+    wait_for(lambda: not board.owner.poll(0)["active"])
+    first, = children
+    assert review(board, "accept", who=first)["ok"]
+    board.session.release_reviewer(first)
+    assert not board.state()["review"]["can_export"]
+    board.run("share")
+    assert len(children) == 2
+    board.session.release_reviewer(first)
+    assert not review(board, "accept", who=first)["ok"]
+    assert review(board, "accept", who=children[1])["ok"]
+
+
+def test_advice_only_has_no_actionable_change_request(board):
+    board.project()
+    board.run("select", id="b")
+    board.session.open_reviewer = lambda: True
+    board.run("share")
+    assert review(board, "priority", value="high", who=board.reviewer)["ok"]
+    for action in ("retest", "fuji", "changes", "accept"):
+        assert not review(board, action, who=board.reviewer)["ok"]
+    assert board.state()["review"]["status"] == "pending"

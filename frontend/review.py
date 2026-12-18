@@ -40,6 +40,9 @@ class Review:
                 or type(key.get("evidence_version")) is not int):
             return "stale"
         op, value = args.get("op"), args.get("value")
+        if op in ("changes", "retest", "fuji", "accept") and any(
+                fact["id"] == tab.selected and fact.get("fixable") is False for fact in tab.facts):
+            return "unsupported"
         if op == "assign" and value in ("owner", "reviewer", "unassigned"):
             self.assignee = value
         elif op == "priority" and value in ("low", "normal", "high"):

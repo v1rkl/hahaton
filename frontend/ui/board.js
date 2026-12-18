@@ -110,7 +110,7 @@ function startBoard(api) {
     enable('load',available && source().authorized && source().url);
     enable('choose',available); enable('recorded',available);
     enable('mode',available); enable('run',available && canCheck && !dirty);
-    enable('stop',Boolean(state.active)); enable('mic',available && !dirty);
+    enable('stop',Boolean(state.active) && !['share','invite'].includes(state.active.action)); enable('mic',available && !dirty);
     enable('share',available && !state.review.connected);
     enable('invite',available && !state.review.connected);
     enable('url',available); enable('permission',available); enable('tx',available);
@@ -165,14 +165,14 @@ function startBoard(api) {
 
   function renderEvents(t) {
     const events = state.events.filter(e=>e.tab===tab && e.run_id === t.run_id);
-    const active = state.active?.tab === tab;
+    const active = state.active?.tab === tab ? state.active.operation : null;
     if (!changed('history',[tab,events,active])) return;
     const list = $('events');
     const follow = list.scrollHeight-list.scrollTop-list.clientHeight<25;
     list.replaceChildren(...events.map(e=>{
       const item=elem('div',null,'event');
       const progress=e.total!=null && e.done!=null ? ` ${e.done}/${e.total}`:'';
-      const latest = active && e === events.at(-1);
+      const latest = active === e.operation && e === events.at(-1);
       const status = e.status==='running' && !latest ? 'started' : e.status;
       item.append(elem('b',e.agent),elem('span',status+progress,latest?'event-status current':'event-status'),
         elem('span',[e.action,e.target].filter(Boolean).join(' · ')),
@@ -255,8 +255,9 @@ function startBoard(api) {
     if (!r) return;
     if(document.activeElement!==$('assign')) $('assign').value=r.assignee || 'unassigned';
     if(document.activeElement!==$('priority')) $('priority').value=r.priority || 'normal';
+    const advice = t.facts?.some(f=>f.id===t.selected && f.fixable===false);
     for (const b of document.querySelectorAll('[data-op]')) {
-      if(b.id!=='accept') b.hidden=owner() || (b.dataset.op==='fuji' && !git());
+      b.hidden=advice || (b.id!=='accept' && (owner() || (b.dataset.op==='fuji' && !git())));
     }
   }
 

@@ -96,6 +96,7 @@ class Session:
         self.events = deque(maxlen=500)
         self.active = None
         self.review_mode, self.review_connected = "", False
+        self.local_reviewer = None
         self.choose_file = lambda: None
         self.save_patch = lambda patch, still_valid: False
         self.open_reviewer = self.invite = lambda: False
@@ -139,6 +140,7 @@ class Session:
             row.update({k: event[k] for k in ("done", "total") if type(event.get(k)) is int})
             self.seq += 1
             self.events.append(dict(row, tab=op.tab, rev=op.rev, seq=self.seq, run_id=op.run_id,
+                                    operation=op.number,
                                     elapsed_ms=int((time.monotonic() - op.started) * 1000)))
 
     def stop(self):
@@ -159,6 +161,17 @@ class Session:
                 tab.review.invalidate()
             if self.active and self.active.action == "export":
                 self.stop()
+
+    def release_reviewer(self, reviewer):
+        # A late close callback must never revoke a newer window's decision.
+        with self.lock:
+            if not self.local_reviewer or self.local_reviewer() is not reviewer:
+                return
+            self.local_reviewer = None
+            if self.review_mode == "local":
+                if self.active and self.active.action == "share":
+                    self.stop()
+                self.disconnect_review()
 
     def connect_review(self):
         self._connection(True)

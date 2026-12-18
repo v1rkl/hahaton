@@ -82,9 +82,12 @@ def launch(engine, *, demo=False, invitation=None):
                 def release():
                     if child in children:
                         children.remove(child)
-                        session.disconnect_review()
+                        session.release_reviewer(reviewer)
 
                 child.events.closed += release
+                if child.events.closed.is_set():
+                    release()
+                    return False
                 return True
 
             def close_children():

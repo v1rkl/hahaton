@@ -21,7 +21,12 @@ export PYTHONPATH="$PWD/../aegis-engine"
 python -m frontend.web
 ```
 
-Open [AEGIS](http://127.0.0.1:8787/) on the same machine. **Open dashboard** opens [GitHub](http://127.0.0.1:8787/#/dashboard/github). Choose **Local project** to check the bundled example immediately. [Web3](http://127.0.0.1:8787/#/dashboard/web3) offers a single Solidity file, a Fuji hash or **Run recorded Fuji**. See the [Engine walkthrough](#run-with-the-real-engine) below. Browser exports download an approved `aegis.diff`. Only the desktop app offers voice, sharing and native dialogs.
+Open [AEGIS](http://127.0.0.1:8787/) on the same machine. **Open dashboard** opens [GitHub](http://127.0.0.1:8787/#/dashboard/github). Only the desktop app offers voice, sharing and native dialogs.
+
+1. For a public repository, paste its URL, confirm permission, choose **Load repository** and then **Run checks**. For the offline walkthrough, choose **Run example project** directly.
+2. Select **LOG-DATA** in the example, then **Suggest fix** and **Recheck**. Inspect the patch and test result. Choose **Approve for export** and **Export .diff** to download `aegis.diff`. The source stays unchanged.
+3. [Web3](http://127.0.0.1:8787/#/dashboard/web3) offers a Solidity file, a Fuji hash or **Run recorded Fuji**. After running the recording, choose **Continue in GitHub**. Select **ALERT-PATH** in the example, then **Suggest fix** and **Test with this project**.
+4. **Edit inputs** brings back the form and notes. While you type, the previous result keeps its original source label. Uploading a new Solidity file clears the previous Web3 result. On phones, tap a finding to jump to the evidence and **Findings** to return.
 
 - Use the exact printed loopback address. `--port 0` chooses a free port. Stop with Ctrl+C. This is a local tool. Do not expose it through a public proxy.
 - Browser Back, Forward and the AEGIS logo preserve the two workspaces. Refresh uses a session key in `sessionStorage` and requires fresh repository permission and model consent. Private tab notes are held in page memory. With `XAI_API_KEY` configured, the field becomes an optional Grok task and you can preview the payload before consenting. The local example and recording need no keys.
@@ -50,7 +55,7 @@ With uv, use `uv venv --python 3.12`, activate that environment and run `uv pip 
 4. Choose **Share** to open a local reviewer window. Request **Retest** there. Recheck in the owner window, accept the current evidence in the reviewer window and save as the owner. Closing the reviewer revokes approval. Share again to resume review.
 5. The **Web3** tab works independently. Choose one `.sol` file of at most 256 KiB, enter a Fuji transaction hash (`0x` followed by 64 hex digits), or use **Run recorded Fuji**. To satisfy a **Check Fuji** request, run a linkable transaction or recording, return to **GitHub** and choose **Test with this project** on a proposed fix. This links the two revisions and starts a recheck.
 
-## Run with the real Engine
+## Run the desktop app with the real Engine
 
 Use the combined project with `frontend/`, `backend/` and `demo_project/` at the repository root. Activate a Python 3.12 environment and run the following commands.
 

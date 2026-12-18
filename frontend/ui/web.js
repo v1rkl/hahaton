@@ -12,6 +12,27 @@
 
   // Set up the web controls once. Only the native shell has a reviewer window.
   const header = document.querySelector('header');
+  const setup = document.querySelector('.setup');
+  setup.id = 'source-inputs';
+  const template = $('web-controls').content;
+  setup.before(template.querySelector('#source-bar'));
+  setup.append(template.querySelector('#example'));
+  $('example').append($('local-project'),$('recorded'));
+  document.querySelector('.evidence').prepend(template.querySelector('#back-findings'));
+  $('analysis-tools').after(template.querySelector('#open-fuji'));
+  $('rule').tabIndex = -1;
+  $('back-findings').onclick = () => {
+    const row = $('findings').querySelector('[aria-pressed=true]');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'center'});
+  };
+  $('local-project').lastChild.textContent = 'Run example project';
+  $('local-project').title = 'Check the bundled example offline';
+  $('local').lastChild.textContent = 'Suggest fix';
+  $('accept').lastChild.textContent = 'Approve for export';
+  $('review-state').setAttribute('role','status');
+  document.querySelector('.evidence > h2').append($('review-state'));
+  $('analysis-tools').before($('review-hint'));
   const brand = header.querySelector('.brand');
   $('home-brand').prepend(brand.querySelector('svg').cloneNode(true));
   $('diagram').innerHTML = filterGraphic();
@@ -24,13 +45,19 @@
     <a id="home-link" href="#/"><svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg>Home</a>
     <a href="#/how">How it works</a></div>`);
   $('chain-result').insertAdjacentHTML('afterend',`<p id="fuji-next" hidden>
-    <a href="#/dashboard/github">Continue in GitHub →</a>
+    <a href="#/dashboard/github">Continue in GitHub <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
     <span id="fuji-guide"></span></p>`);
   $('export').before($('accept'));
   $('accept').hidden = true;
   $('task').value = '';
+  $('url').placeholder = 'https://github.com/org/repo';
   $('permission').checked = $('consent').checked = false;
   $('task').autocomplete = $('tx').autocomplete = 'off';
+  const validation = document.createElement('p');
+  validation.id = 'input-error';
+  validation.hidden = true;
+  validation.setAttribute('role','status');
+  $('start-actions').before(validation);
   $('mode').addEventListener('input', () => { selection++; pendingFile = ''; });
   $('restart').onclick = () => {
     if (failure === 'expired') {
@@ -59,6 +86,7 @@
       history.replaceState(null,'','#/');
     }
     routeVersion++;
+    foregroundRun = null;
     pendingFile = '';
     const id = tab();
     document.title = id ? (id === 'github' ? 'GitHub' : 'Web3') + ' · AEGIS' : 'AEGIS · Code and Web3 review';
@@ -73,6 +101,16 @@
       if (id && snapshot && !failure) $(id).focus({preventScroll:true});
       if (!id && routeVersion > 1) $('home-brand').focus({preventScroll:true});
     }
+  }
+
+  // Reopen the guide even when the visitor scrolled back to the hero.
+  for (const link of document.querySelectorAll('a[href="#/how"]')) {
+    link.addEventListener('click', event => {
+      if (location.hash !== '#/how' || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      $('how').focus({preventScroll:true});
+      $('how').scrollIntoView();
+    });
   }
 
   async function post(name, data) {
@@ -163,6 +201,7 @@
     }),
     dispatch(action,args) {
       const version = routeVersion;
+      const request = action === 'run' ? foregroundRun : null;
       if (action === 'export') transfer('Preparing approved patch…');
       if (action === 'preview') preview = null;
       if (!snapshot.grok && 'text' in args) args.text = '';
@@ -173,11 +212,15 @@
           return await download(response,version);
         }
         const result = await response.json();
+        if (request && result.ok) request.run = result.run_id;
         if (action === 'preview' && result.ok && version === routeVersion) {
           preview = {tab:args.tab,run:snapshot.tabs[args.tab].run_id,finding:args.id,text:args.text};
         }
         return result;
-      }).finally(() => { if (action === 'export' && !announcement) transfer(''); });
+      }).finally(() => {
+        if (request && !request.run && request === foregroundRun) foregroundRun = null;
+        if (action === 'export' && !announcement) transfer('');
+      });
     }
   };
 
@@ -218,42 +261,181 @@
   function inputs(id, t, setup) {
     const git = id === 'github';
     const url = $('url').value.trim(), tx = $('tx').value.trim();
-    const badUrl = url && !/^https:\/\/github\.com\/[a-zA-Z\d](?:[a-zA-Z\d-]{0,37}[a-zA-Z\d])?\/(?!\.{1,2}\/?$)[\w.-]{1,100}\/?$/.test(url);
-    const badTx = tx && !/^0x[\da-fA-F]{64}$/.test(tx);
-    if (git && badUrl) {
-      $('load').disabled = true;
-      $('input-warning').hidden = false;
-      $('input-warning').textContent = 'Enter a repository URL like https://github.com/owner/project.';
-    } else if (!git && $('mode').value === 'fuji' && badTx) {
-      $('run').disabled = true;
-      $('input-warning').hidden = false;
-      $('input-warning').textContent = 'Enter 0x followed by the 64 hexadecimal digits of the Fuji transaction.';
+    const action = git ? 'Run checks' : $('mode').value === 'solidity' ? 'Check file' : 'Check transaction';
+    if ($('run').lastChild.textContent !== action) $('run').lastChild.textContent = action;
+    const badUrl = git && url && !/^https:\/\/github\.com\/[a-zA-Z\d](?:[a-zA-Z\d-]{0,37}[a-zA-Z\d])?\/(?!\.{1,2}\/?$)[\w.-]{1,100}\/?$/.test(url);
+    const badTx = !git && $('mode').value === 'fuji' && tx && !/^0x[\da-fA-F]{64}$/.test(tx);
+    if (badUrl) $('load').disabled = true;
+    if (badTx) $('run').disabled = true;
+    const error = badUrl ? 'Use a GitHub URL like https://github.com/owner/project.' :
+      badTx ? 'Enter 0x followed by the 64 hexadecimal digits of the Fuji transaction.' : '';
+    if (validation.textContent !== error) {
+      validation.textContent = error;
+      validation.hidden = !error;
+      for (const [field,invalid] of [[$('url'),badUrl],[$('tx'),badTx]]) {
+        field.setAttribute('aria-invalid',String(!!invalid));
+        if (invalid) field.setAttribute('aria-describedby',validation.id);
+        else field.removeAttribute('aria-describedby');
+      }
+    }
+    if (setup && validation.previousElementSibling !== $(git?'git-fields':'chain-fields')) {
+      $(git?'git-fields':'chain-fields').after(validation);
     }
     const quickStart = setup && !(git ? url : $('mode').value === 'solidity' ? t.filename : tx);
     $('local-project').classList.toggle('quick-start', git && quickStart);
     $('recorded').classList.toggle('quick-start', !git && quickStart);
   }
 
+  // The input form and its drafts remain mounted when a check finishes.
+  const results = new Map();
+  let foregroundRun;
+  function beginRun(id) {
+    foregroundRun = setup.contains(document.activeElement) ? {id} : null;
+  }
+  document.addEventListener('focusin', () => { foregroundRun = null; });
+
+  function expandInputs(expanded) {
+    setup.hidden = !expanded;
+    $('source-toggle').setAttribute('aria-expanded',String(expanded));
+    $('source-toggle').querySelector('span').textContent = expanded ? 'Hide inputs' : 'Edit inputs';
+  }
+  $('source-toggle').onclick = () => {
+    const result = results.get(tab());
+    if (!result) return;
+    result.expanded = !result.expanded;
+    expandInputs(result.expanded);
+  };
+
+  function renderSource(id, t) {
+    const hasResult = t.run_id && (t.facts?.length || Object.keys(t.summary || {}).length);
+    $('source-bar').hidden = !hasResult;
+    if (!hasResult) {
+      results.delete(id);
+      setup.hidden = false;
+      if (foregroundRun?.run === t.run_id && t.code !== 'started') foregroundRun = null;
+      return;
+    }
+    const fresh = results.get(id)?.run !== t.run_id;
+    if (fresh) {
+      const permissionNeeded = id === 'github' && t.url && !$('permission').checked;
+      results.set(id,{run:t.run_id, expanded:Boolean(permissionNeeded)});
+    }
+    const names = {
+      local_project:'Example project', github:t.url?.replace('https://github.com/',''),
+      solidity:t.filename, recorded:'Recorded Fuji', fuji:'Fuji transaction'
+    };
+    $('source-name').textContent = names[t.mode] || (id==='github' ? 'Repository' : 'Web3');
+    $('source-icon').setAttribute('href',id==='github'?'#repo-icon':'#box-icon');
+    expandInputs(results.get(id).expanded);
+    if (fresh && foregroundRun?.id === id && foregroundRun.run === t.run_id && tab() === id) {
+      foregroundRun = null;
+      if (setup.hidden && !document.hidden) {
+        $('source-toggle').focus({preventScroll:true});
+        window.scrollTo(0,0);
+      }
+    }
+  }
+
+  function revealFinding(finding) {
+    const version = routeVersion, id = tab(), run = snapshot.tabs[id].run_id;
+    return () => {
+      if (version !== routeVersion || id !== tab() || document.hidden || failure ||
+          !matchMedia('(max-width: 700px)').matches) return;
+      const current = snapshot.tabs[id];
+      if (current.run_id !== run || current.selected !== finding || $('evidence').hidden) return;
+      $('rule').focus({preventScroll:true});
+      $('back-findings').scrollIntoView({block:'start'});
+    };
+  }
+
+  function renderSetup(git, initial) {
+    if (initial) {
+      $('start-title').textContent = git ? 'Review a repository' : 'Check Web3 activity';
+      $('start-hint').textContent = git ?
+        'Load a public GitHub repository. You can review the revision and file count before running checks.' :
+        'Check one Solidity file or look up a transaction on the Avalanche Fuji test network.';
+      $('example-title').textContent = git ? 'No repository handy?' : 'Try a recorded transaction';
+      $('example-desc').textContent = git ? 'Explore a sample project offline.' : 'Check role changes without a live connection.';
+    } else {
+      $('example-title').textContent = git ? 'Offline example' : 'Recorded transaction';
+      $('example-desc').textContent = git ? 'Running the example replaces the current project in this tab.' :
+        'Playing the recording replaces the current Web3 check.';
+    }
+  }
+
+  function renderReview(t, state, id) {
+    const fact = t.facts?.find(item => item.id === t.selected);
+    $('back-findings').hidden = !fact;
+    $('open-fuji').hidden = !(id === 'github' && t.review?.can_request_fuji &&
+      t.proposal && !state.tabs.web3.summary?.linkable);
+    const status = $('review-state'), hint = $('review-hint');
+    const actions = t.proposal ? $('recheck').parentElement : $('analysis-tools');
+    if (hint.nextElementSibling !== actions) actions.before(hint);
+    status.hidden = !fact;
+    if (!fact) return;
+    $('local').lastChild.textContent = t.proposal ? 'Replace suggestion' : 'Suggest fix';
+    $('local').title = t.proposal ? 'Replace the current fix and clear its approval' : 'Propose an offline fix using a local rule';
+    const r = t.review;
+    const canLink = r.can_request_fuji && state.tabs.web3.summary?.linkable && !t.link;
+    const label = fact.fixable === false ? 'Recommendation only' : r.can_export ? 'Approved' :
+      r.can_accept ? 'Ready for review' : t.check && !t.check.passed ? 'Check failed' :
+      t.proposal ? 'Proposed fix' : 'Open';
+    status.textContent = label;
+    status.classList.toggle('verified',!!(r.can_export || r.can_accept));
+    if (fact.fixable === false || t.link_pending) return;
+    if (r.can_export) hint.textContent = 'Download the approved patch. The source files stay unchanged.';
+    else if (r.can_accept) hint.textContent = 'Approve the change to enable export. Your source files stay unchanged.';
+    else if (t.proposal && canLink) hint.textContent = 'Choose Test with this project to include the Fuji events in your recheck.';
+    else if (t.proposal) hint.textContent = 'Review the proposed change, then run Recheck to test it.';
+    else if (state.grok) hint.textContent = 'Suggest a fix with a local rule or preview the fields for Grok.';
+    else if (t.mode === 'local_project' && fact.rule === 'LOG-DATA') {
+      hint.textContent = 'The example logs an email address. Suggest a fix to see how a local rule masks it before logging.';
+    } else hint.textContent = 'Suggest a fix with a local rule, then inspect and test the change.';
+  }
+
+  function renderFuji(t) {
+    const list = $('chain-result').querySelector('.fuji-events');
+    if (!list || list.querySelector('.event-explanation')) return;
+    const {rows, alerts} = t.summary;
+    const explanations = [];
+    for (const row of rows) {
+      if (row.event !== 'RoleGranted') continue;
+      if (Number.isInteger(row.revoked_by)) explanations.push(`Event #${row.revoked_by} revoked grant #${row.index}.`);
+      else if (alerts.includes(row.index) && row.at_block && row.at_head) {
+        explanations.push(`Grant #${row.index} was active at both checked blocks.`);
+      }
+    }
+    if (!explanations.length) return;
+    const note = document.createElement('div');
+    note.className = 'event-explanation';
+    note.textContent = explanations.join(' ');
+    list.querySelector('h2').after(note);
+  }
+
   function render(state, id, view) {
     const t = state.tabs[id];
+    renderSetup(id === 'github',view.setup);
+    renderSource(id,t);
+    if (view.phase === 'loaded') $('empty-message').textContent = 'Choose Run checks to review the loaded revision.';
+    if (!$('source-bar').hidden && !view.warning && !t.message && !state.active &&
+        !['empty','unread'].includes(view.phase)) {
+      $('status').textContent = t.facts?.length ? 'Review findings' : 'Check complete';
+    }
+    renderReview(t,state,id);
+    if(id === 'web3') renderFuji(t);
     const result = id === 'web3' && !!t.summary?.linkable;
     document.body.classList.toggle('fuji-result',result && !t.facts?.length);
     $('fuji-next').hidden = !result;
     const project = state.tabs.github;
     $('fuji-guide').textContent = project.review?.can_request_fuji && project.proposal ?
       'Choose Test with this project to check your proposed fix against these events.' :
-      'In Local project, select ALERT-PATH, choose Local rule, then Test with this project.';
+      'In the example project, select ALERT-PATH, choose Suggest fix, then Test with this project.';
     $('accept').hidden = !t.proposal || !t.review?.can_accept;
     $('export').hidden = !t.review?.can_export;
     const label = document.querySelector('.task-label');
     label.firstChild.textContent = state.grok ? 'Grok task' : 'Notes';
     $('task').placeholder = state.grok ? 'Describe what to check before previewing the request' :
       'Tab notes · cleared on refresh';
-    if (view.setup) {
-      $('start-hint').textContent = id === 'github' ?
-        'Load a public GitHub repository, then choose Run. To try the bundled example offline, choose Local project. No URL required.' :
-        'Choose a Solidity file or enter a Fuji transaction hash, then choose Run. To try an offline example, choose Run recorded Fuji.';
-    }
     updateShell();
   }
 
@@ -267,7 +449,8 @@
       }
       if (tab()) {
         navigate = startBoard(api,{
-          tab, go, choose, inputs, render, readingFile:()=>pendingFile, invalidatePreview:()=>{preview=null;},
+          tab, go, choose, inputs, render, beginRun, revealFinding,
+          readingFile:()=>pendingFile, invalidatePreview:()=>{preview=null;},
           visible:()=>!!tab() && !document.hidden && !failure
         });
       }

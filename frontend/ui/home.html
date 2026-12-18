@@ -13,35 +13,37 @@
   <div class="home-content" role="main">
     <div class="hero">
       <div>
-        <div class="kicker"><svg class="icon" aria-hidden="true"><use href="#shield-icon"/></svg>Blue team workspace</div>
         <h1 id="headline" tabindex="-1">Review code.<br><span>Verify alerts.</span></h1>
-        <p>Find issues in a GitHub project, check Web3 events and test fixes before you export a patch.</p>
+        <p>Find issues in a GitHub repository, inspect Web3 activity and test a fix before you export it.</p>
         <div class="hero-actions">
           <a class="cta" href="#/dashboard/github"><svg class="icon" aria-hidden="true"><use href="#repo-icon"/></svg>Review a project</a>
           <a class="cta outline" href="#/dashboard/web3"><svg class="icon" aria-hidden="true"><use href="#box-icon"/></svg>Check Web3</a>
         </div>
+        <a class="walkthrough" href="#/how">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg>
+          Try the offline walkthrough
+        </a>
       </div>
       <div id="diagram"></div>
     </div>
     <section class="guide" aria-labelledby="how">
-      <h2 tabindex="-1" id="how">How it works</h2>
-      <p>Try the included project and recorded transaction. Both work offline.</p>
-      <ol>
-        <li>
-          <h3>Start with code</h3>
-          <p>In GitHub, choose <strong>Local project</strong> to scan the example. For your own public repository, paste its URL, confirm permission, load it and choose <strong>Run</strong>.</p>
-          <a href="#/dashboard/github">Open GitHub <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
-        </li>
-        <li>
-          <h3>Test a fix</h3>
-          <p>Select <strong>LOG-DATA</strong> in the example. Choose <strong>Local rule</strong>, then <strong>Recheck</strong>. Review the change and choose <strong>Accept</strong> to download it with <strong>Export .diff</strong>. Your source stays unchanged.</p>
-        </li>
-        <li>
-          <h3>Verify Web3 alerts</h3>
-          <p>In Web3, choose <strong>Run recorded Fuji</strong>. Return to GitHub, open <strong>ALERT-PATH</strong> in the example and choose <strong>Local rule</strong>, then <strong>Test with this project</strong>.</p>
-          <a href="#/dashboard/web3">Open Web3 <svg class="icon" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
-        </li>
-      </ol>
+      <div>
+        <h2 tabindex="-1" id="how">How it works</h2>
+        <p>Follow a finding from the first check to an approved patch. The included examples work offline.</p>
+        <figure class="sample">
+          <figcaption><svg class="icon" aria-hidden="true"><use href="#file-icon"/></svg>Example fix <code>alerts.py</code></figcaption>
+          <code class="minus">− logger.info(email)</code>
+          <code class="plus">+ logger.info("[REDACTED]")</code>
+        </figure>
+      </div>
+      <div class="instructions">
+        <h3>Find a logging issue</h3>
+        <p>Open <a href="#/dashboard/github">GitHub</a> and choose <strong>Run example project</strong>. Select <strong>LOG-DATA</strong> to see where an email address gets logged.</p>
+        <h3>Check the change</h3>
+        <p>Choose <strong>Suggest fix</strong>, then <strong>Recheck</strong>. If the change looks right, choose <strong>Approve for export</strong> and <strong>Export .diff</strong>. Your files stay unchanged.</p>
+        <h3>Test an alert against Fuji</h3>
+        <p>In <a href="#/dashboard/web3">Web3</a>, choose <strong>Run recorded Fuji</strong>. Return to GitHub, select <strong>ALERT-PATH</strong> and choose <strong>Suggest fix</strong>, then <strong>Test with this project</strong>.</p>
+      </div>
     </section>
   </div>
 </div>
@@ -52,3 +54,17 @@
 </section>
 <input id="sol-upload" type="file" accept=".sol" hidden>
 <div id="transfer" role="status" hidden></div>
+<template id="web-controls">
+  <div id="source-bar" hidden>
+    <h2><svg class="icon" aria-hidden="true"><use id="source-icon" href="#repo-icon"/></svg><span id="source-name"></span></h2>
+    <button id="source-toggle" aria-expanded="false" aria-controls="source-inputs">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      <span>Edit inputs</span>
+    </button>
+  </div>
+  <div id="example">
+    <div><h3 id="example-title"></h3><p id="example-desc"></p></div>
+  </div>
+  <button id="back-findings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg>Findings</button>
+  <a id="open-fuji" href="#/dashboard/web3" hidden>Open Web3 to check Fuji events <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg></a>
+</template>

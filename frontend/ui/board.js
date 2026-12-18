@@ -152,6 +152,7 @@ function startBoard(api, browser = null) {
     if (!state) return;
     const quiet = ['draft','switch','cancel'].includes(action);
     if (!quiet && sending) return;
+    if(browser && action==='run') browser.beginRun(tab);
     if (!quiet) {sending=true; notify(''); controls();}
     const payload = {tab, generation:current().generation, ...args};
     try {
@@ -387,9 +388,11 @@ function startBoard(api, browser = null) {
         row.dataset.finding=item.id;
         row.append(elem('b',item.rule||item.id),elem('span',`${item.file || 'File'}:${item.line ?? '—'}`));
         row.onclick=()=>{
-          if(row.getAttribute('aria-disabled')==='true' || current().selected===item.id) return;
+          if(row.getAttribute('aria-disabled')==='true') return;
+          const reveal = browser?.revealFinding(item.id);
+          if(current().selected===item.id) { reveal?.(); return; }
           resetConsent();
-          send('select',{id:item.id});
+          send('select',{id:item.id}).then(result=>{ if(result?.ok) reveal?.(); });
         };
         return row;
       }));

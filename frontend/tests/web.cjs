@@ -30,15 +30,35 @@ async function startServer(t) {
 async function dashboard(page, name) {
   await page.waitForURL('**/#/dashboard/' + name);
   await page.locator('#' + name + '[aria-pressed=true]').waitFor();
-  await page.locator(name === 'github' ? '#local-project:enabled' : '#recorded:enabled').waitFor();
+  const action = page.locator(name === 'github' ? '#local-project:enabled' : '#recorded:enabled');
+  await action.waitFor({state: 'attached'});
+  if (!await action.isVisible()) await disclosure(page, false);
   for (const id of ['demo', 'mic', 'share', 'invite', 'preview']) {
     assert.equal(await page.locator('#' + id).isVisible(), false, id);
   }
 }
 
+async function disclosure(page, expanded) {
+  const toggle = page.locator('#source-toggle');
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute('aria-controls'), 'source-inputs');
+  assert.equal(await toggle.getAttribute('aria-expanded'), String(expanded));
+  assert.equal(await page.isVisible('#source-inputs'), expanded);
+  assert.match(await toggle.innerText(), expanded ? /Hide inputs/ : /Edit inputs/);
+}
+
 async function fits(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 1, 'Page overflows by ' + overflow + 'px at ' + page.viewportSize().width);
+}
+
+async function separateExample(page, action) {
+  assert.ok(await page.isVisible('#example ' + action));
+  assert.ok(await page.isVisible('#example-title'));
+  const run = await page.locator('#run').boundingBox();
+  const example = await page.locator('#example').boundingBox();
+  assert.ok(example.y >= run.y + run.height, 'Offline example must follow the project action');
+  await fits(page);
 }
 
 async function choose(page, file) {
@@ -114,7 +134,13 @@ test('local dashboard with the real Engine', async t => {
     assert.equal(await page.locator('#open-dashboard:focus').count(), 1);
     await page.keyboard.press('Enter');
     await dashboard(page, 'github');
+    await page.fill('#url', 'https://github.com/incomplete');
+    assert.ok(await page.isVisible('#input-error'));
+    assert.equal(await page.getAttribute('#url','aria-describedby'),'input-error');
+    assert.equal(await page.getAttribute('#url','aria-invalid'),'true');
     await page.fill('#url', 'https://github.com/v1rkl/hahaton');
+    assert.ok(await page.isHidden('#input-error'));
+    assert.equal(await page.getAttribute('#url','aria-invalid'),'false');
     assert.ok(await page.isDisabled('#load'));
     await page.check('#permission');
     assert.ok(await page.isEnabled('#load'));
@@ -145,6 +171,48 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(actions.every(({action}) => action === 'switch'), 'Navigation or edits triggered work');
   });
 
+  await scenario('loaded repository, zero reads, permission on refresh and cancellation', 1024, async page => {
+    // Keep this synthetic session offline. A successful check may report zero reads.
+    const github = {mode: 'github', run_id: 'a', rev: 'abc', url: 'https://github.com/example/project',
+      file_count: 1, code: 'ready', facts: [], summary: {}};
+    await page.route('**/api/session', route => route.fulfill({json: {token: 'stub'}}));
+    await page.route('**/api/poll', route => route.fulfill({json: {
+      role: 'owner', seq: 1, events: [], review: {}, tabs: {github, web3: {}},
+    }}));
+    await page.goto(url + '#/dashboard/github');
+    await dashboard(page, 'github');
+    assert.ok(await page.isHidden('#source-toggle'));
+    await page.check('#permission');
+    assert.ok(await page.isEnabled('#run'));
+    await separateExample(page, '#local-project');
+    Object.assign(github, {code: 'done', summary: {read: 0}});
+    await disclosure(page, false);
+    assert.equal(await page.innerText('#status'), 'No files checked');
+    github.file_count = 0;
+    await page.locator('#status', {hasText: 'No source files'}).waitFor();
+    github.file_count = 1;
+    github.code = 'error';
+    await page.waitForSelector('#status.warn');
+    await disclosure(page, false);
+    github.code = 'done';
+    await page.reload();
+    await disclosure(page, true);
+    assert.ok(!await page.isChecked('#permission'));
+    assert.ok(await page.isDisabled('#run'));
+    await page.setViewportSize({width: 320, height: 560});
+    await separateExample(page, '#local-project');
+    await page.fill('#url', 'https://github.com/example/replacement');
+    assert.match(await page.innerText('#source-name'), /example\/project/);
+    await page.fill('#url', github.url);
+    await page.check('#permission');
+    await page.click('#source-toggle');
+    await disclosure(page, false);
+    Object.assign(github, {run_id: 'b', code: 'cancelled', summary: {}});
+    await page.waitForSelector('#status.warn');
+    assert.ok(await page.isHidden('#source-toggle'));
+    assert.ok(await page.isVisible('#run'));
+  });
+
   await scenario('project, approved patch, recorded Fuji and linked decisions', 1440, async (page, actions) => {
     await page.goto(url);
     await page.click('#open-dashboard');
@@ -157,21 +225,28 @@ test('local dashboard with the real Engine', async t => {
     await page.waitForURL('**/#/dashboard/web3');
     pending.release();
     await dashboard(page, 'web3');
+    assert.ok(await page.isVisible('#web3:focus'));
     await page.click('#github');
     await dashboard(page, 'github');
     await page.waitForSelector('#findings button:nth-child(4)');
+    await disclosure(page, false);
+    assert.ok(await page.isVisible('#github:focus'));
     assert.deepEqual((await page.locator('#findings b').allTextContents()).sort(),
       ['ALERT-PATH', 'CONFIG', 'LOG-DATA', 'LOG-SAMPLE']);
     await page.locator('#findings button', {hasText: 'LOG-DATA'}).click();
     await page.locator('#path', {hasText: 'demo_project/alerts.py:7'}).waitFor();
+    assert.ok(await page.isVisible('#findings button:focus'));
+    assert.match(await page.innerText('#evidence #review-hint'), /suggest.*fix/i);
     await page.click('#local');
     await page.locator('#diff', {hasText: '[REDACTED]'}).waitFor();
     assert.ok(await page.isDisabled('#accept'));
     assert.ok(await page.isDisabled('#export'));
     await page.click('#recheck');
     await page.waitForSelector('#accept:enabled');
+    assert.match(await page.innerText('#review-hint'), /approv/i);
     assert.ok(await page.isDisabled('#export'));
     await page.click('#accept');
+    await page.locator('#review-hint', {hasText: /approved patch/i}).waitFor();
     let downloads = 0;
     page.on('download', () => downloads++);
     const delayed = await holdNext(page, 'dispatch');
@@ -203,7 +278,13 @@ test('local dashboard with the real Engine', async t => {
     await dashboard(page, 'web3');
     await page.click('#recorded');
     await page.waitForSelector('.fuji-events p:nth-of-type(3)');
+    await disclosure(page, false);
+    assert.match(await page.innerText('#source-name'), /Recorded Fuji/);
     assert.deepEqual(await page.locator('.fuji-events strong').allTextContents(), ['No alert', 'Notify', 'No alert']);
+    assert.match(await page.innerText('.event-explanation'), /#20.*#10/);
+    await page.click('.fuji-events summary');
+    assert.match(await page.innerText('.fuji-events'), /#19 RoleGranted .* · block yes · head/);
+    await fits(page);
     await page.click('#fuji-next a');
     await dashboard(page, 'github');
     await page.click('#link');
@@ -223,15 +304,75 @@ test('local dashboard with the real Engine', async t => {
     await page.click('#web3');
     await dashboard(page, 'web3');
     await fits(page);
+    await page.click('#source-toggle');
+    await page.selectOption('#mode', 'fuji');
+    assert.match(await page.innerText('#source-name'), /Recorded Fuji/);
+    await separateExample(page, '#recorded');
     await page.click('#recorded');
     await dashboard(page, 'web3');
     await page.waitForSelector('.fuji-events p:nth-of-type(3)');
+    await disclosure(page, false);
     await page.click('#github');
     await dashboard(page, 'github');
     assert.ok(await page.isDisabled('#export'));
     assert.equal(await page.innerText('#test-report'), '');
     assert.deepEqual(actions.filter(x => x.action === 'run').map(x => x.args.mode),
       ['local_project', 'recorded', 'recorded']);
+  });
+
+  await scenario('mobile focus follows explicit actions on the current route', 375, async (page, actions) => {
+    await page.goto(url + '#/dashboard/github');
+    await dashboard(page, 'github');
+    const run = await holdNext(page, 'dispatch');
+    await page.press('#local-project', 'Enter');
+    await run.received;
+    await page.focus('#github');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.isVisible('#web3:focus'));
+    run.release();
+    await disclosure(page, false);
+    assert.ok(await page.isVisible('#web3:focus'));
+    await page.press('#source-toggle', 'Enter');
+    await disclosure(page, true);
+    await page.fill('#url', 'https://github.com/example/other');
+    await page.click('#web3');
+    await page.click('#github');
+    await disclosure(page, true);
+    assert.match(await page.innerText('#source-name'), /Example project/);
+    assert.equal(await page.inputValue('#url'), 'https://github.com/example/other');
+    const rerun = await holdNext(page, 'dispatch');
+    await page.click('#local-project');
+    await rerun.received;
+    await page.click('#web3');
+    await page.click('#github');
+    await page.waitForSelector('#github:focus');
+    rerun.release();
+    await page.waitForSelector('#source-toggle[aria-expanded=false]');
+    assert.ok(await page.isVisible('#github:focus'));
+    const selected = page.locator('#findings button[aria-pressed=true]');
+    const other = page.locator('#findings button[aria-pressed=false]').first();
+    for (const row of [selected, other]) {
+      const rule = await row.locator('b').innerText();
+      await row.tap();
+      await page.waitForSelector('#rule:focus');
+      assert.equal(await page.innerText('#rule'), rule);
+      await page.tap('#back-findings');
+      assert.ok(await selected.evaluate(el => el === document.activeElement));
+    }
+    assert.equal(actions.filter(x => x.action === 'select').length, 1);
+    const delayed = await holdNext(page, 'dispatch');
+    const rule = await other.locator('b').innerText();
+    await other.tap();
+    await delayed.received;
+    await page.click('#web3');
+    await page.click('#github');
+    await page.waitForSelector('#github:focus');
+    delayed.release();
+    await page.locator('#rule', {hasText: rule}).waitFor();
+    await page.waitForResponse('**/api/poll');
+    assert.ok(await page.isVisible('#github:focus'));
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await fits(page);
   });
 
   await scenario('slow deep link, mobile upload and stale file read', 375, async (page, actions) => {
@@ -254,7 +395,10 @@ test('local dashboard with the real Engine', async t => {
     await page.selectOption('#mode', 'fuji');
     await page.fill('#tx', '0x123');
     assert.ok(await page.isDisabled('#run'));
+    assert.ok(await page.isVisible('#input-error'));
+    assert.equal(await page.getAttribute('#tx','aria-invalid'),'true');
     await page.fill('#tx', '0x' + 'a'.repeat(64));
+    assert.ok(await page.isHidden('#input-error'));
     assert.ok(await page.isEnabled('#run'));
     await page.selectOption('#mode', 'solidity');
     const file = {
@@ -286,8 +430,11 @@ test('local dashboard with the real Engine', async t => {
     assert.ok(actions.every(x => x.action === 'switch'));
     await choose(page, file);
     await page.locator('#filename', {hasText: 'Box.sol'}).waitFor();
-    await page.click('#run');
+    assert.ok(await page.isHidden('#source-toggle'));
+    await page.press('#run:enabled', 'Enter');
     await page.locator('#findings', {hasText: 'SOL-AUDIT'}).waitFor();
+    await disclosure(page, false);
+    assert.ok(await page.isVisible('#source-toggle:focus'));
     assert.match(await page.innerText('#path'), /Box\.sol:1/);
     assert.equal(await page.getAttribute('#revision', 'title'), createHash('sha256').update(file.buffer).digest('hex'));
     assert.ok(await page.isHidden('#local'));
@@ -311,6 +458,7 @@ test('local dashboard with the real Engine', async t => {
     });
     await page.goto(url + '#/dashboard/github');
     await page.click('#local-project');
+    await page.click('#source-toggle');
     await page.fill('#task','Check alerts');
     await page.click('#preview');
     await page.check('#consent');
@@ -339,6 +487,7 @@ test('local dashboard with the real Engine', async t => {
     await page.click('#preview');
     await page.locator('#safe',{hasText:'Edited'}).waitFor();
     await page.reload();
+    await page.click('#source-toggle');
     await page.waitForSelector('#preview:enabled');
     assert.equal(await page.inputValue('#task'),'');
     assert.ok(await page.isHidden('#consent-pane'));
@@ -385,6 +534,8 @@ test('local dashboard with the real Engine', async t => {
     await page.click('#run');
     await page.locator('#status.warn').waitFor();
     assert.match(await page.innerText('#status'),/syntax.*UTF-8/);
+    assert.ok(await page.isVisible('#choose'));
+    assert.ok(await page.isHidden('#source-toggle'));
   });
 
   await scenario('retry, stale Stop and explicit session recovery', 1024, async (page, actions) => {

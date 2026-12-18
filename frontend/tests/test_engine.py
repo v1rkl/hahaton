@@ -1,0 +1,97 @@
+"""Offline acceptance checks for a checkout that includes the real Engine and its fixtures."""
+import time
+from hashlib import sha256
+
+import pytest
+
+from frontend.bridge import Bridge
+from frontend.session import Session
+
+
+@pytest.fixture
+def owner():
+    # Keep frontend-only checkouts runnable. Missing dependencies in a combined build are errors.
+    pytest.importorskip("backend", reason="Combined checkout required")
+    from backend.api import Engine
+
+    session = Session(Engine())
+    try:
+        yield Bridge("owner", session), session
+    finally:
+        session.close()
+
+
+def execute(api, action, tab="github", **params):
+    state = api.poll(0)["tabs"][tab]
+    ack = api.dispatch(action, dict(tab=tab, generation=state["generation"], **params))
+    assert ack["ok"], ack
+    end = time.monotonic() + 10
+    while api.poll(0)["active"]:
+        assert time.monotonic() < end, action
+        time.sleep(0.005)
+    result = api.poll(0)["tabs"][tab]
+    assert result["code"] == "done", result["message"]
+    return result
+
+
+def test_local_checks_and_recorded_fuji(owner):
+    api, session = owner
+    local = execute(api, "run", mode="local_project", text="")
+    facts = {fact["rule"]: fact for fact in local["facts"]}
+    assert len(local["facts"]) == 4
+    log = facts["LOG-DATA"]
+    assert log["file"] == "demo_project/alerts.py" and log["line"] == 7
+    execute(api, "select", id=log["id"])
+    patch = execute(api, "propose", provider="local", text="", id=log["id"])["proposal"]
+    checked = execute(api, "recheck")
+    assert checked["check"]["passed"] and not checked["review"]["can_export"]
+    assert not api.dispatch("export", dict(tab="github", generation=checked["generation"]))["ok"]
+    execute(api, "review", op="accept", key=checked["review"]["key"])
+    saved = []
+
+    def save(data, valid):
+        assert valid()
+        saved.append(data)
+        return True
+
+    session.save_patch = save
+    execute(api, "export")
+    assert sha256(saved[0]).hexdigest() == patch["digest"]
+    assert b'[REDACTED]' in saved[0]
+
+    alert = facts["ALERT-PATH"]["id"]
+    execute(api, "select", id=alert)
+    execute(api, "propose", provider="local", text="", id=alert)
+    web = execute(api, "run", "web3", mode="recorded", text="")
+    assert [row["index"] for row in web["summary"]["rows"]] == [10, 19, 20]
+    assert web["summary"]["alerts"] == [19]
+    linked = execute(api, "link", web3_generation=web["generation"])
+    test = linked["check"]
+    assert test["passed"] and test["after"] == test["expected"] == [1, 1, 0, 0, 0, 1, 0]
+    assert test["before"] == linked["link"]["actual"] == [1, 0, 0, 0, 0, 0, 0]
+    execute(api, "propose", provider="local", text="", id=alert)
+    again = execute(api, "recheck")
+    assert again["check"] == test and again["link"] == linked["link"]
+    approved = execute(api, "review", op="accept", key=again["review"]["key"])
+    assert approved["review"]["can_export"]
+    execute(api, "run", "web3", mode="recorded", text="")
+    cleared = api.poll(0)["tabs"]["github"]
+    assert not cleared["check"] and not cleared["review"]["can_export"]
+    assert not cleared["link"] and not cleared["link_pending"]
+
+
+def test_voice_provider_result_stays_a_draft(owner, monkeypatch):
+    from backend import voice
+
+    async def controlled(cancelled):
+        return "Check our alerts"
+
+    monkeypatch.setattr(voice, "dictate", controlled)
+    api, _ = owner
+    execute(api, "dictate")
+    state = api.poll(0)
+    assert state["voice"]["text"] == "Check our alerts"
+    assert not state["active"] and not state["tabs"]["github"]["run_id"]
+    assert not state["tabs"]["github"]["analysis"]
+    edited = execute(api, "draft", text="Check our alerts please")
+    assert not edited["analysis"] and not edited["run_id"] and not api.poll(0)["voice"]["text"]

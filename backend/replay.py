@@ -91,11 +91,12 @@ def _role(event: dict, path: str):
     return value
 
 
-def simulate(fields: dict[str, str]) -> list[int]:
-    return [int(_role(event, fields[event["version"]]) == "admin") for event in _CASES]
+def simulate(fields: dict[str, str], extra: tuple[dict, ...] = ()) -> list[int]:
+    return [int(_role(event, fields[event["version"]]) == "admin") for event in _CASES + extra]
 
 
-EXPECTED = simulate(_RECIPIENT)
+# Hand-labelled recipient outcomes in _CASES order, independent of the path evaluator.
+EXPECTED = [1, 1, 0, 0]
 
 
 def mismatches(actual: list[int]) -> set[str]:

@@ -2,13 +2,118 @@
 
 import asyncio
 from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from threading import Event, Lock
 
 import httpx
 
-from . import github, source, voice
+from . import github, grok, source, verify, voice
 
-_PENDING = {"preview", "analyze", "propose", "link", "recheck", "export"}
+_ROLES = {
+    "preview": "Analyst",
+    "analyze": "Analyst",
+    "propose": "Engineer",
+    "recheck": "Verifier",
+    "export": "Verifier",
+}
+
+
+@dataclass
+class _Review:
+    """Only the current run's selected proposal can be verified or exported."""
+
+    run_id: str
+    project: github.Project
+    scan: source.Scan
+    preview: dict | None = None
+    analyzed: bool = False
+    patch: verify.Patch | None = None
+    verified: verify.Key | None = None
+
+    def begin(self, action: str, payload: dict) -> dict | None:
+        """Invalidate superseded permissions before releasing the engine lock."""
+        rev = self.project.rev
+        if action == "preview":
+            self.preview, self.analyzed = None, False
+            return None
+        if action in ("recheck", "export"):
+            key = rev, payload["id"], payload.get("digest")
+            if not self.patch or self.patch.key != key:
+                return _failure("needs_review", rev, "Select the current patch.")
+            if action == "recheck":
+                self.verified = None
+            elif self.verified != key:
+                return _failure("needs_review", rev, "Recheck the current patch before export.")
+            return None
+
+        provider = payload.get("provider")
+        if action == "propose":
+            if provider not in ("grok", "local"):
+                return _failure("unsupported", rev, "Choose Grok or Local rule.")
+            self.patch, self.verified = None, None
+            if provider == "local":
+                return None
+        else:
+            self.analyzed = False
+            if provider not in (None, "grok"):
+                return _failure("unsupported", rev, "Choose Local rule to propose offline.")
+
+        # The bridge sends text on analyze and omits it on propose.
+        safe = self.preview
+        check_text = action == "analyze" or "text" in payload
+        if (
+            not safe
+            or safe["id"] != payload["id"]
+            or (check_text and payload.get("text") != safe["text"])
+        ):
+            self.preview, self.analyzed = None, False
+            return _failure("declined", rev, "Preview this question and confirm again.")
+        if payload.get("consent") is not True or (action == "propose" and not self.analyzed):
+            return _failure("declined", rev, "Confirm the preview and analyze this finding.")
+        return None
+
+    def perform(
+        self,
+        action: str,
+        payload: dict,
+        fact: dict,
+        cancelled: github.Cancelled,
+        transport: httpx.BaseTransport | None,
+    ) -> dict:
+        """Work on an isolated copy. Only a current operation may publish it."""
+        if action == "preview":
+            self.preview = grok.safe_payload(
+                fact, self.scan.summary, payload.get("text"), self.project.files.keys()
+            )
+            return {"safe_payload": deepcopy(self.preview)}
+        if action == "analyze":
+            data = grok.request("Analyst", self.preview, cancelled, transport)
+            self.analyzed = True
+            return data
+        if action == "propose":
+            local = payload["provider"] == "local"
+            if local:
+                choice, value = verify.local_choice(fact)
+            else:
+                answer = grok.request("Engineer", self.preview, cancelled, transport)
+                choice, value = answer["action"], answer["value"]
+            span = self.scan.spans[fact["id"]]
+            self.patch = verify.propose(self.project, fact, span, choice, value)
+            return {
+                "id": fact["id"],
+                "digest": self.patch.key[2],
+                "diff_preview": self.patch.diff_preview,
+                "source": "Local rule" if local else "Grok",
+            }
+        if action == "recheck":
+            verdict = verify.recheck(self.project, self.scan, self.patch, cancelled)
+            if verdict["passed"]:
+                self.verified = self.patch.key
+            return verdict
+        if action == "export":
+            return {"patch_bytes": self.patch.patch_bytes}
+        raise ValueError("Unknown review action")
 
 
 def _failure(code: str, rev: str, message: str) -> dict:
@@ -22,6 +127,7 @@ class Engine:
         self._current_operation = None
         self._projects: dict[str, github.Project] = {}
         self._spans: dict[str, dict[str, source.Span]] = {}
+        self._review: _Review | None = None
 
     async def execute(
         self, action: str, payload: dict, emit: Callable[[dict], None], cancel: Event
@@ -31,9 +137,9 @@ class Engine:
         if cancel.is_set():
             return _failure("cancelled", rev, "Операция отменена.")
         mode = payload.get("mode")
-        if action in _PENDING or (action == "run" and mode not in ("github", "local_project")):
+        if action == "link" or (action == "run" and mode not in ("github", "local_project")):
             return _failure("unavailable", rev, "Действие пока недоступно.")
-        if action not in ("load", "run", "dictate"):
+        if action not in ("load", "run", "dictate") and action not in _ROLES:
             return _failure("unsupported", rev, "Неизвестное действие.")
         if action != "dictate" and payload["tab"] != "github":
             return _failure("needs_review", rev, "Выберите вкладку GitHub.")
@@ -50,6 +156,8 @@ class Engine:
             return cancel.is_set() or self._current_operation is not token
 
         try:
+            if action in _ROLES:
+                return await self._card(action, payload, emit, cancelled)
             if action == "dictate":
                 text = await voice.dictate(cancelled)
             elif action == "load":
@@ -75,7 +183,9 @@ class Engine:
                 result = await asyncio.to_thread(source.scan, project, emit, cancelled)
                 if mode == "local_project":
                     result.summary["source"] = "demo_project/"
-                data = {"facts": result.facts, "summary": result.summary, "skipped": result.skipped}
+                data = deepcopy(
+                    {"facts": result.facts, "summary": result.summary, "skipped": result.skipped}
+                )
         except github.LoadError as exc:
             return _failure(exc.code, rev, str(exc))
         except source.ScanCancelled:
@@ -93,9 +203,54 @@ class Engine:
             if action == "load":
                 self._projects["github"] = project
                 self._spans.pop("github", None)
+                self._review = None
             else:
                 if not result.summary["eligible"]:
+                    self._review = None
                     return _failure("unsupported", rev, "Нет подходящих файлов для проверки.")
                 self._projects[mode] = project
                 self._spans[mode] = result.spans
+                self._review = _Review(payload["run_id"], project, result)
         return {"ok": True, "code": "done", "rev": project.rev, "data": data}
+
+    async def _card(
+        self, action: str, payload: dict, emit: Callable, cancelled: github.Cancelled
+    ) -> dict:
+        payload = payload.copy()
+        rev, finding = payload["rev"], payload.get("id")
+        with self._lock:
+            if cancelled():
+                raise source.ScanCancelled
+            run = self._review
+            if run is None:
+                return _failure("unavailable", rev, "Run a project check first.")
+            if rev != run.project.rev or payload["run_id"] != run.run_id:
+                return _failure("needs_review", rev, "Select a finding from the current revision.")
+            fact = next((f for f in run.scan.facts if f["id"] == finding), None)
+            if not fact:
+                return _failure("needs_review", rev, "Select a current finding.")
+            if error := run.begin(action, payload):
+                return error
+            candidate = replace(run)
+
+        event = {"agent": _ROLES[action], "action": action, "target": fact["rule"], "total": 1}
+        emit(event | {"status": "running", "done": 0})
+        if cancelled():
+            raise source.ScanCancelled
+        try:
+            data = await asyncio.to_thread(
+                candidate.perform, action, payload, fact, cancelled, self._transport
+            )
+        except (grok.GrokError, verify.NoPatch) as exc:
+            if cancelled():
+                raise source.ScanCancelled
+            return _failure(exc.code, rev, str(exc))
+
+        if cancelled():
+            raise source.ScanCancelled
+        emit(event | {"status": "done", "done": 1})
+        with self._lock:
+            if cancelled():
+                raise source.ScanCancelled
+            self._review = candidate
+        return {"ok": True, "code": "done", "rev": rev, "data": data}

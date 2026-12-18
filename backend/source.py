@@ -43,6 +43,12 @@ _JSON_KEY = re.compile(r"[\s,]*")
 _JSON_VALUE = re.compile(r"[\s:]*")
 _IDENTIFIERS = {"email", "phone", "access_token", "session_id"}
 _METHODS = {("logger", "info"), ("logger", "debug"), ("console", "log"), ("console", "debug")}
+_ADVICE = {
+    "LOG-DATA": "Review each argument and remove sensitive values before logging.",
+    "ALERT-PATH": "Check the v1 recipient path manually. Only v2 can be edited here.",
+    "CONFIG": "Review production debug settings and choose a suitable log level.",
+    "LOG-SAMPLE": "Check the recorded decision against the recipient. Keep the audit log intact.",
+}
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,8 @@ class Scan:
                 "fixable": fixable,
             }
         )
+        if not fixable:
+            self.facts[-1]["recommendation"] = _ADVICE[rule]
 
 
 class ScanCancelled(Exception):
@@ -129,7 +137,7 @@ def _python_sink(fn: ast.expr) -> bool:
 
 def _python(
     name: str, body: bytes, cancel: Cancelled, bindings: list[Binding | None]
-) -> Iterator[tuple[Span, str]]:
+) -> Iterator[tuple[Span, str, bool]]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         tree = ast.parse(body.decode("utf-8-sig"))
@@ -159,11 +167,12 @@ def _python(
     for node in ast.walk(tree):
         _check_cancel(cancel)
         if isinstance(node, ast.Call) and _python_sink(node.func):
+            single = len(node.args) + len(node.keywords) == 1
             named = (kw.value for kw in node.keywords if kw.arg is not None)
             for arg in chain(node.args, named):
                 _check_cancel(cancel)
                 if isinstance(arg, ast.Name) and arg.id in _IDENTIFIERS:
-                    yield locate(arg), arg.id
+                    yield locate(arg), arg.id, single
 
 
 def _js_sink(fn: Node) -> bool:
@@ -182,7 +191,7 @@ def _js_sink(fn: Node) -> bool:
 
 def _javascript(
     name: str, body: bytes, language: Language, cancel: Cancelled
-) -> Iterator[tuple[Span, str]]:
+) -> Iterator[tuple[Span, str, bool]]:
     # The progress callback is supported only with a reader, not a byte buffer.
     tree = Parser(language).parse(
         lambda offset, point: body[offset : offset + 4096],
@@ -200,13 +209,14 @@ def _javascript(
         args = node.child_by_field_name("arguments")
         if args.type != "arguments":
             continue
-        for arg in args.named_children:
+        arguments = [arg for arg in args.named_children if not arg.is_extra]
+        for arg in arguments:
             _check_cancel(cancel)
             while arg.type == "parenthesized_expression" and arg.named_child_count == 1:
                 arg = arg.named_child(0)
             if arg.type == "identifier" and arg.text.decode() in _IDENTIFIERS:
                 span = Span(name, arg.start_point.row + 1, arg.start_byte, arg.end_byte)
-                yield span, arg.text.decode()
+                yield span, arg.text.decode(), len(arguments) == 1
 
 
 def _unique_object(pairs: list[tuple]) -> dict:
@@ -262,6 +272,7 @@ def _replay(result: Scan, rev: str, binding: Binding) -> None:
             "ALERT-PATH",
             span,
             f"Check the {version} recipient path. Expected {replay.EXPECTED}, got {actual}.",
+            fixable=version == "v2",
         )
 
 
@@ -319,7 +330,9 @@ def scan(project: Project, emit: Callable[[dict], None], cancel: Cancelled) -> S
             if base == CONFIG_NAME:
                 rule = "CONFIG"
                 for span, key in _config(name, body, cancel):
-                    result.report(project.rev, rule, span, f"Review production setting {key}.")
+                    result.report(
+                        project.rev, rule, span, f"Review production setting {key}.", fixable=False
+                    )
             elif base == SAMPLE_NAME:
                 rule = "LOG-SAMPLE"
                 lines, read = _sample(result, project.rev, name, body, remaining, cancel)
@@ -331,8 +344,10 @@ def scan(project: Project, emit: Callable[[dict], None], cancel: Cancelled) -> S
                     if ext in ("py", "pyi")
                     else _javascript(name, body, _LANGUAGES[ext], cancel)
                 )
-                for span, identifier in logs:
-                    result.report(project.rev, rule, span, f"Review {identifier} logging.")
+                for span, identifier, single in logs:
+                    result.report(
+                        project.rev, rule, span, f"Review {identifier} logging.", fixable=single
+                    )
             else:
                 rule = None
                 read = False

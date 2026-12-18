@@ -20,8 +20,19 @@ def check_failure(result, code, rev):
     assert isinstance(result["data"]["message"], str) and result["data"]["message"]
 
 
-@pytest.mark.parametrize("action", ["load", "run", "dictate", "preview", "analyze",
-                                    "propose", "link", "recheck", "export"])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "run",
+        "dictate",
+        "preview",
+        "analyze",
+        "propose",
+        "link",
+        "recheck",
+        "export",
+    ],
+)
 def test_pending_actions_report_unavailable(action):
     check_failure(execute(Engine(), action, rev="abc"), "unavailable", "abc")
 

@@ -76,7 +76,13 @@
       </div>
       <div id="start-actions">
         <button id="load"><span id="load-label">Load repository</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg></button>
-        <button id="run" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5a1 1 0 0 1 1.5-.9l13 7.5a1 1 0 0 1 0 1.8l-13 7.5a1 1 0 0 1-1.5-.9Z" fill="currentColor" stroke="none"/></svg>Run</button>
+        <div id="run-actions">
+          <button id="local-project" hidden title="Scan the bundled demo_project/ without downloading a repository">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3ZM3 10h18"/></svg>
+            Local project
+          </button>
+          <button id="run" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5a1 1 0 0 1 1.5-.9l13 7.5a1 1 0 0 1 0 1.8l-13 7.5a1 1 0 0 1-1.5-.9Z" fill="currentColor" stroke="none"/></svg>Run</button>
+        </div>
         <button id="recorded">Run recorded Fuji</button>
         <span class="reassurance"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-icon"/></svg>Source files stay unchanged</span>
       </div>
@@ -195,7 +201,7 @@
           <section id="analysis-tools" class="owner">
             <div class="actions">
               <button id="preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>Preview for Grok</button>
-              <button id="local"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Propose local fix</button>
+              <button id="local" title="Propose an offline fix using a local rule"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Local rule</button>
             </div>
             <details id="consent-pane" hidden>
               <summary>Review fields for Grok</summary><pre id="safe"></pre>
@@ -206,11 +212,12 @@
           <p id="analysis"></p>
           <div id="proposal-wrap" hidden><h4 id="provider"></h4><pre id="diff"></pre></div>
           <div id="link-report"></div>
-          <div id="test-report"></div>
+          <div id="test-report" role="status"></div>
+          <div id="decisions" hidden></div>
           <div class="actions owner">
             <button id="recheck" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#refresh-icon"/></svg>Recheck</button>
             <button id="link">Test with this project</button>
-            <button id="export"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Save .diff</button>
+            <button id="export"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Export .diff</button>
           </div>
         </article>
       </section>

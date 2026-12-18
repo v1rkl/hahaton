@@ -31,8 +31,10 @@ class Stub:
         self.fail = set()
         self.data = {
             "load": {"file_count": 8, "partial": True, "skipped": [{"file": "a"}]},
-            "run": {"facts": [{"id": "a"}, {"id": "b", "fixable": False}],
-                    "summary": {"fields": ["field"], "linkable": True}},
+            "run": {"facts": [{"id": "a", "rule": "ALERT-PATH", "fixable": True},
+                              {"id": "b", "rule": "LOG-SAMPLE", "fixable": False}],
+                    "summary": {"fields": {"v1": "new_role", "v2": "actor.role"},
+                                "linkable": True, "tx": TX}},
             "dictate": {"text": "spoken task"},
             "preview": {"safe_payload": {"id": "a"}},
             "analyze": {"id": "a", "reason": "reason"},
@@ -114,6 +116,36 @@ def test_load_authorization_url_and_revision(board):
     assert tab["run_id"] != old["run_id"] and tab["selected"] == "a"
     assert board.engine.calls[-1].payload == {"mode": "github", "text": "audit", "tab": "github",
                                               "run_id": tab["run_id"], "rev": "abc"}
+
+
+def test_local_project_is_owner_only_and_independent_of_github(board):
+    args = dict(mode="local_project", text="Check our alerts")
+    target = dict(tab="github", generation=0, **args)
+    assert board.reviewer.dispatch("run", target)["code"] == "forbidden"
+    assert not board.dispatch("run", "web3", **args)["ok"]
+    assert not board.dispatch("run", generation=-1, **args)["ok"]
+    assert not board.engine.calls
+    local = board.run("run", **args)
+    assert local["mode"] == "local_project" and local["rev"] == "abc" and local["selected"] == "a"
+    assert board.engine.calls[-1].payload == dict(**args, tab="github", rev="", run_id=local["run_id"])
+    assert not board.dispatch("run", generation=0, **args)["ok"]
+    for url in ("", URL):
+        assert not board.dispatch("run", mode="github", url=url, rev="abc", authorized=True, text="")["ok"]
+    assert len(board.engine.calls) == 1
+    remote = board.project()
+    retry = board.run("run", url=URL, rev=remote["rev"], authorized=True, **args)
+    assert retry["run_id"] not in (local["run_id"], remote["run_id"])
+    assert not (retry["url"] or retry["file_count"] or retry["partial"] or retry["skipped"])
+    assert board.engine.calls[-1].payload == dict(**args, tab="github", rev="", run_id=retry["run_id"])
+
+
+def test_cancelled_local_project_cannot_replace_later_load(board):
+    old = board.delay("run", mode="local_project", text="")
+    board.run("cancel")
+    remote = board.run("load", authorized=True, url=URL)
+    old.release.set()
+    wait_for(old.done.is_set)
+    assert old.cancel.is_set() and board.state() == remote
 
 
 def test_poll_is_monotone_thread_safe_and_cancellation_fences_same_run(board):

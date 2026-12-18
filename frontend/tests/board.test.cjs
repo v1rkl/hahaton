@@ -121,3 +121,36 @@ test('a later review request can keep Fuji evidence outstanding after a passing 
   assert.ok(!pending('pending',true));
   assert.ok(!pending('accepted',true));
 });
+
+test('local scope is separate from the remote URL and has no implicit remote total',()=>{
+  const { boardView } = require('../ui/board.js');
+  const t={mode:'local_project',rev:'local',url:'example',file_count:0,facts:[],summary:{read:0}};
+  assert.equal(readyToRun(t,'example',true),false);
+  assert.equal(boardView(t,'github',true,null,[]).coverage,'0 files read');
+  assert.equal(boardView(t,'github',true,null,[]).phase,'unread');
+});
+
+test('scores compare each decision to its target including zeroes',()=>{
+  const { decisionScore, linkReport } = require('../ui/board.js');
+  const before=[1,0,0,0,0,0,0], expected=[1,1,0,0,0,1,0];
+  assert.equal(decisionScore(before, expected),'5/7');
+  assert.equal(decisionScore(expected, expected),'7/7');
+  assert.equal(decisionScore([1],[0]),'0/1');
+  for(const actual of [null, [], [0,1], ['f1'], [true], [2], '1']) {
+    assert.equal(decisionScore(actual,[1]),null);
+  }
+  assert.equal(decisionScore([],[]),null);
+  assert.equal(decisionScore(['f1'],['f1']),null);
+  const report=linkReport({actual:before,expected,indices:[10,19,20]});
+  assert.match(report,/#10.*#19.*#20/);
+  assert.doesNotMatch(report,/IDs/);
+  assert.match(linkReport({actual:['x'],expected:['x'],indices:[88]}),/x/);
+});
+
+test('binary comparison respects a failed overall verdict and never invents missing scores',()=>{
+  const { checkReport } = require('../ui/board.js');
+  const check={before:[1,0],after:[1,1],expected:[1,1],passed:false};
+  assert.match(checkReport(check,[]),/failed.*1\/2.*2\/2/);
+  assert.doesNotMatch(checkReport({...check,after:null},[]),/passed|IDs|Remaining|2\/2/);
+  assert.match(checkReport({passed:true,before:['a'],after:[],expected:[]},[{id:'a',rule:'X'}]),/X \(a\).*Remaining/);
+});

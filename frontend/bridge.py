@@ -41,9 +41,24 @@ def _may_review(session, caller):
 
 
 def _can_export(session, tab):
-    if session.review_mode and not session.review_connected:
+    if tab.link_pending or (session.review_mode and not session.review_connected):
         return False
     return tab.review.snapshot(tab, owner=True, authorized=False)["can_export"]
+
+
+def _fuji_eligible(session, name, tab):
+    """Mirror Engine's project mapping and require a compatible selected finding."""
+    if name != "github" or tab.link_pending:
+        return False
+    fact = next((f for f in tab.facts if f["id"] == tab.selected), None)
+    if not fact or fact.get("fixable") is not True:
+        return False
+    fields = tab.summary.get("fields")
+    if session.demo:
+        return bool(fields)
+    return (fact.get("rule") == "ALERT-PATH" and isinstance(fields, dict)
+            and fields.get("v1") == "new_role"
+            and fields.get("v2") in ("new_role", "subject.role", "actor.role"))
 
 
 class Bridge:
@@ -71,7 +86,10 @@ class Bridge:
             tabs = {}
             for name, tab in s.tabs.items():
                 review = tab.review.snapshot(tab, owner=owner, authorized=_may_review(s, caller))
-                tabs[name] = _public(vars(tab) | {"review": review})
+                review["can_request_fuji"] = _fuji_eligible(s, name, tab)
+                # The Engine retains the pair across selection changes, independently of the card.
+                link = tab.link if tab.proposal and review["can_request_fuji"] else None
+                tabs[name] = _public(vars(tab) | {"review": review, "link": link})
             op = s.active
             active = op and dict(tab=op.tab, action=op.action, run_id=op.run_id, operation=op.number)
             return dict(seq=s.seq, events=[e.copy() for e in s.events if e["seq"] > seq],
@@ -101,9 +119,11 @@ class Bridge:
 def _review(s, caller, name, args):
     if not _may_review(s, caller):
         return "forbidden"
-    if args.get("op") == "fuji" and name != "github":
-        return "unsupported"
     tab = s.tabs[name]
+    if args.get("op") == "fuji" and not _fuji_eligible(s, name, tab):
+        return "unsupported"
+    if args.get("op") == "accept" and tab.link_pending:
+        return "forbidden"
     code = tab.review.apply(tab, args)
     if s.active and s.active.tab == name and not s.current(s.active):
         s.stop()
@@ -157,6 +177,8 @@ def _dispatch(s, action, name, args):
         return _start(s, name, action, dict(url=url, authorized=True))
     if action == "run":
         return _run(s, name, tab, args)
+    if tab.link_pending and action in ("preview", "analyze", "propose", "recheck", "link", "export"):
+        return "needs_review"
     if action in ("select", "preview", "analyze", "propose"):
         return _finding(s, name, tab, action, args)
     if action in ("recheck", "link", "export"):
@@ -170,14 +192,16 @@ def _run(s, name, tab, args):
         return "invalid"
     payload = dict(mode=mode, text=text)
     new = Tab(generation=tab.generation + 1, run_id=uuid.uuid4().hex, mode=mode)
-    if name == "github":
+    # Only the real Engine can choose its bundled project without a prior Load.
+    if name == "github" and (mode != "local_project" or s.demo):
         if mode not in ("github", "local_project") or args.get("authorized") is not True:
             return "declined"
-        if not tab.rev or args.get("rev") != tab.rev or args.get("url") != tab.url:
+        if (not tab.url or not tab.rev or args.get("rev") != tab.rev
+                or args.get("url") != tab.url):
             return "stale"
         new.url, new.rev = tab.url, tab.rev
         new.file_count, new.partial, new.skipped = tab.file_count, tab.partial, tab.skipped
-    else:
+    elif name == "web3":
         if mode == "solidity" and s.solidity:
             new.filename, body = s.solidity
             payload.update(name=new.filename, body=body)
@@ -195,7 +219,7 @@ def _run(s, name, tab, args):
 def _unlink_project(s):
     project = s.tabs["github"]
     if project._link_revs:
-        project.invalidate(unlink=True)
+        project.suspend_link()
 
 
 def _finding(s, name, tab, action, args):
@@ -231,7 +255,15 @@ def _finding(s, name, tab, action, args):
         provider = args.get("provider")
         if provider not in ("local", "grok"):
             return "unsupported"
-        tab.invalidate(unlink=True)
+        if tab._link_revs and s.demo:
+            # FakeEngine supplies a one-off comparison, never a persistent link.
+            tab.clear_link()
+        elif tab._link_revs and not _fuji_eligible(s, name, tab):
+            # A different rule removes the Engine's link only on success.
+            # Cancellation leaves that outcome unknown until the next run.
+            tab.link_pending = True
+            tab.clear_preview()
+        tab.invalidate()
         tab.provider, tab.proposal = "", None
         payload = dict(id=finding, provider=provider, consent=provider == "grok")
     return _start(s, name, action, payload)
@@ -241,22 +273,25 @@ def _verify(s, name, tab, action, args):
     if not tab.proposal:
         return "forbidden"
     web = s.tabs["web3"]
-    if tab._link_revs and tab._link_revs != (tab.rev, web.rev):
-        tab.invalidate(unlink=True)
-        return "stale"
     payload = dict(id=tab.selected, digest=tab.proposal["digest"])
     if action == "link":
         if name != "github" or not _version(args.get("web3_generation"), web):
             return "stale"
-        if (web.mode not in ("fuji", "recorded") or not web.rev
-                or web.summary.get("linkable") is not True or not tab.summary.get("fields")):
+        if (not _fuji_eligible(s, name, tab) or web.mode not in ("fuji", "recorded")
+                or not web.rev or web.summary.get("linkable") is not True
+                or (not s.demo and web.summary.get("tx") != web.rev)):
             return "unsupported"
         payload = dict(project_rev=tab.rev, tx_rev=web.rev)
+    if tab._link_revs and tab._link_revs != (tab.rev, web.rev):
+        tab.suspend_link()
+        return "stale"
     if action == "export":
         if not _can_export(s, tab):
             return "forbidden"
+    elif action == "link":
+        tab.suspend_link()
     else:
-        tab.invalidate(unlink=action == "link")
+        tab.invalidate()
     return _start(s, name, action, payload)
 
 
@@ -303,6 +338,9 @@ async def _execute(s, op, payload):
                                      message="Revision changed. Reload the input.")
                 return
             if result.get("ok") is not True or result.get("code") != "done":
+                if op.action == "propose":
+                    # The Engine explicitly declined the edit, retaining the original pair.
+                    tab.link_pending = False
                 code = result.get("code")
                 if code not in ("needs_review", "cancelled", "unsupported", "declined", "unavailable"):
                     code = "error"
@@ -406,6 +444,10 @@ def _apply(s, tab, op, payload, data, rev):
         tab.skipped = data.get("skipped", tab.skipped)
         if ids:
             tab.selected = ids[0]
+        if op.tab == "web3" and s.tabs["github"].link_pending:
+            project = s.tabs["github"]
+            project.link_pending = False
+            project.invalidate()
     elif action == "dictate":
         if not isinstance(data["text"], str):
             raise ValueError
@@ -426,12 +468,16 @@ def _apply(s, tab, op, payload, data, rev):
                 raise ValueError
             tab.proposal = {k: data[k] for k in ("id", "digest", "diff_preview", "source")}
             tab.provider = payload["provider"]
+            if tab.link_pending:
+                tab.clear_link()
+                tab.link_pending = False
     elif action == "link":
         pair = payload["project_rev"], payload["tx_rev"]
         if pair != (tab.rev, s.tabs["web3"].rev):
             raise ValueError
         tab.link = {k: data[k] for k in ("indices", "expected", "actual")}
         tab._link_revs = pair
+        tab.link_pending = False
     elif action == "recheck":
         if type(data.get("passed")) is not bool:
             raise ValueError

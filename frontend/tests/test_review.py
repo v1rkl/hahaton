@@ -120,9 +120,179 @@ def test_linked_check_is_bound_to_both_revisions(board):
     assert link.payload["project_rev"] == github["rev"] and link.payload["tx_rev"] == web["rev"]
     assert github["link"] and github["check"]["passed"]
     assert review(board, "accept")["ok"]
+    assert review(board, "fuji")["ok"] and not board.state()["review"]["can_export"]
+    assert board.run("recheck")["review"]["can_accept"]
+    assert review(board, "accept")["ok"]
     board.run("run", "web3", mode="recorded", text="")
     assert not board.state()["link"] and board.state()["facts"] == github["facts"]
     assert not board.dispatch("export")["ok"]
+
+
+@pytest.mark.parametrize("role", ["owner", "local", "cloud"])
+def test_log_data_denies_fuji_without_changing_review(board, role):
+    board.engine.data["run"]["facts"][0]["rule"] = "LOG-DATA"
+    web = board.run("run", "web3", mode="recorded", text="")
+    proposal(board)
+    if role != "owner":
+        board.session.review_mode = role
+        board.session.connect_review()
+    actor = {"owner": board.owner, "local": board.reviewer,
+             "cloud": Bridge("reviewer", board.session, cloud=True)}[role]
+    board.run("recheck")
+    assert review(board, "accept", who=actor)["ok"]
+    before = board.state()
+    assert before["review"]["can_export"]
+    assert not actor.poll(0)["tabs"]["github"]["review"]["can_request_fuji"]
+    assert review(board, "fuji", who=actor)["code"] == "unsupported"
+    assert board.dispatch("link", web3_generation=web["generation"])["code"] == "unsupported"
+    assert board.state() == before and board.engine.calls[-1].action == "recheck"
+
+
+@pytest.mark.parametrize("fields", [None, ["field"], {"v1": "new_role"},
+                                    {"v1": "role", "v2": "actor.role"},
+                                    {"v1": "new_role", "v2": "role"}])
+def test_unsupported_project_fields_do_not_invalidate_approval(board, fields):
+    board.engine.data["run"]["summary"]["fields"] = fields
+    web = board.run("run", "web3", mode="recorded", text="")
+    approve(board)
+    before = board.state()
+    assert not before["review"]["can_request_fuji"]
+    assert not review(board, "fuji")["ok"]
+    assert not board.dispatch("link", web3_generation=web["generation"])["ok"]
+    assert board.state() == before
+
+
+def test_demo_keeps_synthetic_fuji_workflow(board):
+    from frontend.tests.fake_engine import FakeEngine
+
+    board.session.demo = True
+    board.session.engine = FakeEngine(delay=0)
+    assert not board.dispatch("run", mode="local_project", text="")["ok"]
+    web = board.run("run", "web3", mode="recorded", text="")
+    loaded = board.run("load", authorized=True, url="https://github.com/example/demo")
+    tab = board.run("run", mode="github", authorized=True, url=loaded["url"], rev=loaded["rev"], text="")
+    assert tab["review"]["can_request_fuji"] and review(board, "fuji")["ok"]
+    board.run("propose", provider="local", text="", id="f1")
+    assert board.run("link", web3_generation=web["generation"])["check"]["passed"]
+    assert review(board, "accept")["ok"]
+    assert not board.run("propose", provider="local", text="", id="f1")["link"]
+    assert review(board, "fuji")["ok"] and review(board, "retest")["ok"]
+    assert not board.run("recheck")["review"]["can_accept"]
+    assert board.run("link", web3_generation=web["generation"])["review"]["can_accept"]
+
+
+def link_project(b):
+    web = b.run("run", "web3", mode="recorded", text="")
+    proposal(b)
+    b.run("preview", id="a", text="before")
+    b.run("analyze", id="a", text="before", consent=True)
+    linked = b.run("link", web3_generation=web["generation"])
+    assert linked["link"] and not linked["preview"] and not linked["analysis"]
+    assert review(b, "accept")["ok"]
+    b.run("preview", id="a", text="linked")
+    b.run("analyze", id="a", text="linked", consent=True)
+    return b.state()
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_reproposal_preserves_pair_until_web3_replacement(board, switch):
+    linked = link_project(board)
+    if switch:
+        assert not board.run("select", id="b")["link"]
+        assert not board.run("select", id="a")["link"]
+    current = board.run("propose", id="a", provider="local", text="")
+    assert current["link"] == linked["link"] and not current["check"]
+    assert not current["review"]["can_export"]
+    board.run("recheck")
+    assert review(board, "accept")["ok"]
+    board.run("run", "web3", mode="recorded", text="")
+    cleared = board.state()
+    assert not (cleared["preview"] or cleared["analysis"] or cleared["link"] or cleared["check"])
+    assert not cleared["review"]["can_export"] and not board.dispatch("export")["ok"]
+
+
+def test_successful_other_rule_proposal_retires_link(board):
+    board.engine.data["run"]["facts"].append(dict(id="c", rule="LOG-DATA", fixable=True))
+    link_project(board)
+    board.run("select", id="c")
+    board.engine.data["propose"]["id"] = "c"
+    assert not board.run("propose", id="c", provider="local", text="")["link"]
+    board.run("recheck")
+    assert review(board, "accept")["ok"]
+    board.run("run", "web3", mode="recorded", text="")
+    assert board.state()["review"]["can_export"]
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_unfinished_other_rule_proposal_does_not_claim_linked_evidence(board, cancel):
+    board.engine.data["run"]["facts"].append(dict(id="c", rule="LOG-DATA", fixable=True))
+    linked = link_project(board)
+    board.run("select", id="c")
+    if cancel:
+        pending = board.delay("propose", id="c", provider="local", text="")
+        board.run("cancel")
+        pending.release.set()
+        wait_for(pending.done.is_set)
+        board.engine.hold.clear()
+    else:
+        board.engine.fail.add("propose")
+        board.run("propose", id="c", provider="local", text="")
+        board.engine.fail.clear()
+    board.run("select", id="a")
+    if cancel:
+        assert board.state()["link_pending"]
+        assert not board.dispatch("propose", id="a", provider="local", text="")["ok"]
+    else:
+        assert board.run("propose", id="a", provider="local", text="")["link"] == linked["link"]
+
+
+def test_local_project_starts_without_remote_approval_or_link(board):
+    previous = link_project(board)
+    local = board.run("run", mode="local_project", text="")
+    assert previous["review"]["can_export"] and local["run_id"] != previous["run_id"]
+    assert not (local["link"] or local["proposal"] or local["check"] or local["preview"])
+    assert not local["review"]["can_export"] and not board.dispatch("export")["ok"]
+
+
+@pytest.mark.parametrize("replacement", ["choose", "cancel", "failed"])
+def test_unconfirmed_web3_replacement_cannot_reuse_private_link(board, replacement):
+    linked = link_project(board)
+    if replacement == "choose":
+        board.session.choose_file = lambda: ("Input.sol", b"contract Input {}")
+        board.run("choose", "web3")
+    elif replacement == "cancel":
+        pending = board.delay("run", "web3", mode="recorded", text="")
+        assert board.state()["link_pending"] and not board.state()["review"]["can_export"]
+        board.run("cancel", "web3")
+        pending.release.set()
+        wait_for(pending.done.is_set)
+        board.engine.hold.clear()
+    else:
+        board.engine.fail.add("run")
+        board.run("run", "web3", mode="recorded", text="")
+        board.engine.fail.clear()
+    count = len(board.engine.calls)
+    assert not review(board, "accept", key=linked["review"]["key"])["ok"]
+    for selection in (None, "b", "a"):
+        if selection:
+            board.run("select", id=selection)
+        tab = board.state()
+        assert tab["link_pending"] and not tab["review"]["can_request_fuji"]
+        assert not (tab["link"] or tab["check"] or tab["preview"] or tab["analysis"])
+        assert not tab["review"]["can_accept"] and not tab["review"]["can_export"]
+        assert not review(board, "accept")["ok"]
+        for action in ("preview", "analyze", "propose", "recheck", "export"):
+            assert not board.dispatch(action, id=tab["selected"], text="linked",
+                                      provider="local", consent=True)["ok"]
+    assert len(board.engine.calls) == count
+    if replacement == "failed":
+        board.run("run", mode="local_project", text="")
+    else:
+        board.run("run", "web3", mode="recorded", text="")
+    assert not board.state()["link_pending"]
+    assert not board.run("propose", id="a", provider="local", text="")["link"]
+    board.run("recheck")
+    assert review(board, "accept")["ok"]
 
 
 def test_fuji_request_needs_linked_pass_and_fresh_accept(board):

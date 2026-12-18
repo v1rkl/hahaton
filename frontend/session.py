@@ -45,6 +45,7 @@ class Tab:
     proposal: dict | None = None
     check: dict | None = None
     link: dict | None = None
+    link_pending: bool = False
     review: Review = field(default_factory=Review)
     _reviews: dict[str, Review] = field(default_factory=dict)
     _preview_text: str | None = None
@@ -53,17 +54,25 @@ class Tab:
     def clear_preview(self):
         self.preview = self.analysis = self._preview_text = None
 
-    def invalidate(self, *, unlink=False):
+    def invalidate(self):
         self.check = None
         self.review.invalidate()
-        if unlink:
-            self.link = self._link_revs = None
         self.generation += 1
+
+    def clear_link(self):
+        self.link = self._link_revs = None
+        self.clear_preview()
+
+    def suspend_link(self):
+        # A cancelled operation can leave the Engine's private evidence in place.
+        self.invalidate()
+        self.clear_link()
+        self.link_pending = True
 
     def select(self, finding):
         # Remember open requests and triage per finding within this run. No
         # previous check or acceptance may survive a change of selection.
-        self.invalidate(unlink=True)
+        self.invalidate()
         self._reviews[self.selected] = self.review
         version = self.review.version
         self.selected = finding

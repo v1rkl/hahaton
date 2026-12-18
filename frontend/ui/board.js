@@ -23,7 +23,7 @@ function voiceDraft(voice, request, tab, edits) {
   return voice.text || null;
 }
 function readyToRun(t,url,permission) {
-  return Boolean(permission && t.rev && t.url && url.trim() === t.url);
+  return Boolean(t.mode!=='local_project' && permission && t.rev && t.url && url.trim() === t.url);
 }
 
 function eventState(event, activeOperation, last) {
@@ -41,7 +41,7 @@ function boardView(t, tab, owner, active, history) {
   const warning = !local && !!t.code && !['idle','done','ready','started'].includes(t.code);
   const read = t.summary?.read;
   // A missing file_count can arrive as zero. Never show more reads than files.
-  const count = git && t.rev && t.file_count >= (read ?? 0) ? t.file_count : null;
+  const count = git && t.mode!=='local_project' && t.rev && t.file_count >= (read ?? 0) ? t.file_count : null;
   const files = read!=null ? `${read}${count!=null?'/'+count:''} ${read===1 && (count==null || count===1)?'file':'files'} read` :
     count!=null ? `${count} ${count===1?'file':'files'}` : '';
   const coverage = [files, t.partial?'Partial coverage':''].filter(Boolean).join(' · ');
@@ -73,6 +73,34 @@ function comparisonIds(values,facts) {
   }).join(', ') || 'none';
 }
 
+// Engine v1 returns one decision per case. The offline demo returns finding IDs.
+function decisionScore(actual,expected) {
+  const bits=values=>Array.isArray(values) && values.length>0 && values.every(v=>v===0 || v===1);
+  if(!bits(expected) || !bits(actual) || actual.length!==expected.length) return null;
+  return `${actual.filter((v,i)=>v===expected[i]).length}/${expected.length}`;
+}
+
+function linkReport(link) {
+  if(!link) return '';
+  const events=(link.indices || []).map(i=>'#'+i).join(', ');
+  const label=`Fuji events ${events}`;
+  if(decisionScore(link.actual,link.expected)) return label;
+  const names=v=>comparisonIds(v,[]);
+  return `${label} · Expected: ${names(link.expected)} · Observed: ${names(link.actual)}`;
+}
+
+function checkReport(test,facts) {
+  if(!test) return '';
+  const label=test.passed?'Recheck passed':'Recheck failed';
+  const before=decisionScore(test.before,test.expected);
+  const after=decisionScore(test.after,test.expected);
+  if(before && after) return `${label} · ${before} → ${after} checks matched`;
+  if([test.before,test.after,test.expected].some(a=>Array.isArray(a) && a.some(v=>typeof v==='number')))
+    return label+' · Comparison incomplete';
+  const names=values=>comparisonIds(values,facts);
+  return `${label} · Before: ${names(test.before)}  /  Remaining: ${names(test.after)}  /  Expected: ${names(test.expected)}`;
+}
+
 function startBoard(api) {
   const $ = id=>document.getElementById(id);
   const text = (id,val) => {
@@ -88,7 +116,6 @@ function startBoard(api) {
     return node;
   };
   const format = value => typeof value === 'string' ? value : JSON.stringify(value,null,2);
-  const ids = list => Array.isArray(list) ? list.map(e=>e?.id ?? String(e)).join(', ') || 'none' : format(list ?? '—');
   const changed = (id,data) => {
     const key = JSON.stringify(data);
     if (cache[id] === key) return false;
@@ -150,21 +177,28 @@ function startBoard(api) {
     const isSol = $('mode').value === 'solidity';
     const hasFile = Boolean(t.filename);
     const hasTx = /^0x[\da-f]{64}$/i.test($('tx').value.trim());
+    const bundled = git() && t.mode==='local_project';
     const canCheck = git() ? validProject() : (isSol ? hasFile : hasTx);
     const setup = document.body.classList.contains('setup-view');
     show('load',git());
-    show('run',!git() || !setup);
+    show('local-project',git() && !state.demo && owner());
+    enable('local-project',available && !dirty);
+    show('run',!git() || (!setup && !bundled));
     show('recorded',!git());
     const stoppable = owner() && !!state.active && !['share','invite'].includes(state.active.action);
     show('stop',stoppable);
     enable('stop',stoppable);
     text('load-label',setup?'Load repository':validProject()?'Reload':'Load');
-    const noSources = git() && !!t.rev && !t.facts?.length && t.file_count===0 && !t.summary?.read;
-    $('load').classList.toggle('primary', setup || !t.rev || !validProject() || noSources);
+    const noSources = git() && !bundled && !!t.rev && !t.facts?.length && t.file_count===0 && !t.summary?.read;
+    $('load').classList.toggle('primary', !bundled && (setup || !t.rev || !validProject() || noSources));
     $('run').classList.toggle('primary',!noSources && (!git() || validProject()) && !t.facts?.length);
-    const staleProject = git() && !!t.rev && !validProject();
-    show('input-warning',staleProject);
-    if(staleProject) text('input-warning',source().url!==t.url?
+    const staleProject = git() && !bundled && !!t.rev && !validProject();
+    const typedURL = bundled && !!source().url;
+    const pending=t.link_pending && !state.active;
+    show('input-warning',staleProject || typedURL || pending);
+    if(pending) text('input-warning','Run a new Web3 check or restart the project to replace the previous Fuji evidence.');
+    else if(typedURL) text('input-warning','Reviewing demo_project/. Confirm permission and choose Load to switch to the GitHub URL.');
+    else if(staleProject) text('input-warning',source().url!==t.url?
       'Results still refer to the previous repository. Confirm permission and load the new URL.':
       'Confirm permission to continue reviewing this repository.');
     show('git-fields',git()); show('chain-fields',!git());
@@ -180,7 +214,7 @@ function startBoard(api) {
     enable('task',owner() && (!busy || state.active?.action === 'dictate'));
     const fact = (t.facts || []).find(f=>f.id===t.selected);
     const fixable = fact && fact.fixable !== false;
-    const sameProject = !git() || validProject();
+    const sameProject = !t.link_pending && (!git() || bundled || validProject());
     const eligible = available && sameProject && !dirty && fixable;
     $('local').classList.toggle('primary',!t.proposal && !t.preview);
     $('analyze').classList.toggle('primary',!!t.preview && !t.analysis);
@@ -192,7 +226,7 @@ function startBoard(api) {
     enable('export',eligible && t.review?.can_export);
     $('export').classList.toggle('primary',!!t.review?.can_export);
     $('recheck').classList.toggle('primary',!t.review?.can_export && !t.check?.passed);
-    const target = git() && t.summary?.fields && web.summary?.linkable;
+    const target = git() && t.review?.can_request_fuji && web.summary?.linkable;
     show('link',target && fixable);
     enable('link',eligible && target && t.proposal);
     $('link').title = t.proposal ? 'Compare revisions and recheck' : 'Propose a fix first';
@@ -216,7 +250,8 @@ function startBoard(api) {
 
   function renderScope(t,view) {
     const active = state.active;
-    const mode = t.mode === 'recorded' ? 'Recorded Fuji' :
+    const mode = t.mode === 'local_project' ? 'Local project · demo_project' :
+      t.mode === 'recorded' ? 'Recorded Fuji' :
       t.mode === 'solidity' ? 'Solidity' : t.mode === 'fuji' ? 'Fuji' : '';
     const elsewhere = active && active.tab!==tab;
     let status = t.message || (t.rev?'Ready':'Awaiting input');
@@ -232,20 +267,74 @@ function startBoard(api) {
     $('status').classList.toggle('warn',view.warning);
     $('status').classList.toggle('active',Boolean(active && !elsewhere));
     $('status').parentElement.classList.toggle('quiet',!!(view.setup && !active && !view.warning && !t.message));
-    text('revision', t.rev ? (git()?'SHA  ':'Rev  ') + String(t.rev).slice(0,12) : '');
+    text('revision', t.rev ? (git() && t.mode!=='local_project'?'SHA  ':'Rev  ') + String(t.rev).slice(0,12) : '');
     $('revision').title = String(t.rev || '');
     text('coverage',view.coverage);
     const skipped = t.skipped || [];
     show('skips',skipped.length);text('skipped-count',`${skipped.length} skipped`);
     if(changed('skip',skipped)) $('skipped').replaceChildren(...skipped.map(s=>
       elem('p',typeof s === 'string'?s:`${s.file || s.path || 'File'} · ${s.reason || 'Not read'}`)));
-    const fields = Object.entries(t.summary || {}).filter(([k,v])=>!['linkable','fields','read'].includes(k) && v!=null);
+    renderChain(t.summary || {});
+  }
+
+  function renderChain(summary) {
+    const fields = Object.entries(summary).filter(([k,v])=>!['linkable','fields','read'].includes(k) && v!=null);
+    const result=$('chain-result');
     show('chain-result',!git() && fields.length);
-    if(changed('summary',fields)) $('chain-result').replaceChildren(...fields.map(([k,v])=>{
+    if(git() || !changed('summary',fields)) return;
+    const {rows,alerts}=summary;
+    const hasEvents=Array.isArray(rows) && rows.every(r=>Number.isInteger(r?.index)) && Array.isArray(alerts);
+    const cells=fields.filter(([k])=>!hasEvents || !['rows','alerts'].includes(k)).map(([k,v])=>{
       const cell=elem('div');
-      cell.append(elem('span',k.replaceAll('_',' ')),elem('b',Array.isArray(v)?ids(v):typeof v==='boolean'?(v?'Yes':'No'):format(v)));
+      const value=Array.isArray(v) ? v.map(item=>item?.id ?? format(item)).join(', ') || 'none' :
+        typeof v==='boolean' ? (v?'Yes':'No') : format(v);
+      cell.append(elem('span',k.replaceAll('_',' ')),elem('b',value));
       return cell;
-    }));
+    });
+    result.replaceChildren();
+    if(!hasEvents) { result.append(...cells); return; }
+    const list=elem('section',null,'fuji-events');
+    const numbers=alerts.map(n=>'#'+n).join(', ');
+    list.append(elem('h2',`${rows.length} role event${rows.length===1?'':'s'} · ${alerts.length} alert${alerts.length===1?'':'s'} ${numbers}`));
+    for (const row of rows) {
+      const alert=alerts.includes(row.index);
+      const line=elem('p',null,alert?'notified':'');
+      line.append(elem('b',row.id || `#${row.index} ${row.event}`),elem('strong',alert?'Notify':'No alert'));
+      list.append(line);
+    }
+    const details=elem('details');
+    const metadata=elem('section',null,'metadata');
+    metadata.append(...cells);
+    details.append(elem('summary','Transaction details'),metadata);
+    list.append(details);
+    result.append(list);
+  }
+
+  function renderDecisions(test,rule,link) {
+    const scores=$('decisions');
+    if(!changed('decisions',[test,rule,link])) return;
+    const valid=rule==='ALERT-PATH' && test && decisionScore(test.before,test.expected) &&
+      decisionScore(test.after,test.expected);
+    scores.hidden=!valid;
+    scores.replaceChildren();
+    if(!valid) return;
+    const table=elem('table');
+    table.append(elem('caption','Alert decisions · 1 = notify, 0 = skip'));
+    const head=table.createTHead().insertRow();
+    head.append(elem('th','Case'));
+    for(let i=0;i<test.expected.length;i++){
+      const cell=elem('th',String.fromCharCode(65+i));
+      const event=link?.indices?.[i-4];
+      if(event!=null) cell.append(elem('small','#'+event));
+      head.append(cell);
+    }
+    const body=table.createTBody();
+    for (const [label,values] of [['Before',test.before],['After',test.after],['Expected',test.expected]]) {
+      const row=body.insertRow();
+      row.append(elem('th',label));
+      values.forEach((v,i)=>row.append(elem('td',v,v!==test.expected[i]?'minus':label==='After'?'plus':'')));
+    }
+    scores.append(table);
   }
 
   function renderEvents(events) {
@@ -316,9 +405,10 @@ function startBoard(api) {
     text('rule',f.rule || f.id);
     text('path',`${f.file || 'File'}:${f.line ?? '—'}`);
     text('message',state.cloud?'Only file aliases, line numbers and review status are shared.':f.message);
-    show('source-wrap',!state.cloud);
+    const sourceLine=f.source ?? f.snippet ?? f.source_line;
+    show('source-wrap',!state.cloud && sourceLine!=null);
     text('line',f.line ?? '');
-    text('source',f.source ?? f.snippet ?? f.source_line ?? 'The engine did not provide a source line.');
+    text('source',sourceLine);
     text('recommend',f.recommendation || '');
     const fixable=f.fixable!==false;
     show('analysis-tools',fixable);
@@ -336,12 +426,12 @@ function startBoard(api) {
         line.startsWith('+')?'plus':line.startsWith('-')?'minus':'')));
     }
     show('recheck',t.proposal);show('export',t.proposal);
-    const link=t.link;
-    text('link-report',link ? `Fuji comparison  ·  Expected IDs: ${ids(link.expected)}  /  Observed: ${ids(link.actual)}  /  Indices: ${ids(link.indices)}` : '');
-    const test=t.check, names=values=>comparisonIds(values,facts);
-    text('test-report',test ? (test.passed?'Recheck passed':'Recheck failed') + (state.cloud?'':
-      `  ·  Before: ${names(test.before)}  /  Remaining: ${names(test.after)}  /  Expected: ${names(test.expected)}`) : '');
+    const link=t.proposal && t.review?.can_request_fuji && t.link;
+    text('link-report',linkReport(link));
+    const test=t.check;
+    text('test-report',state.cloud && test ? (test.passed?'Recheck passed':'Recheck failed') : checkReport(test,facts));
     $('test-report').classList.toggle('warn',Boolean(test && !test.passed));
+    renderDecisions(test,f.rule,link);
   }
 
   function renderReview(t){
@@ -359,23 +449,26 @@ function startBoard(api) {
       [label,canReview?'':r?.assignee,canReview?'':r?.priority].filter(Boolean).join(' · '));
     let hint='';
     if(shared && !connected) hint=owner()?'Share again to reconnect a reviewer before saving a patch.':'Reconnect to resume this review.';
+    else if(t.link_pending) hint=state.active?'Updating evidence…':'Waiting for new Web3 evidence or a new project run.';
     else if(t.selected && !advice) {
       if(r?.can_export) hint='Save the approved patch as a new .diff file.';
       else if(r?.status==='accepted') hint='The owner can save this patch.';
       else if(needsFuji(t)) hint=owner()?
         'Run a Fuji check in Web3, then select “Test with this project” on GitHub.':
         'Waiting for the owner to link Fuji evidence.';
-      else if(r?.can_accept) hint=state.cloud?'Confirm the current check with the owner before accepting.':'Check the diff and remaining findings before accepting.';
+      else if(r?.can_accept) hint=state.cloud?'Confirm the current check with the owner before accepting.':'Review the proposed diff and test results before accepting.';
       else if(t.check?.passed) hint='Waiting for the reviewer to accept the current result.';
       else if(t.proposal) hint=owner()?'Recheck the proposed fix before approval.':'The owner needs to run a recheck.';
-      else if(owner()) hint='Propose a fix locally or preview what Grok would receive.';
+      else if(owner()) hint='Choose Local rule for an offline fix or preview what Grok would receive.';
     }
     text('review-hint',hint);
     if(!r) return;
     if(document.activeElement!==$('assign')) $('assign').value=r.assignee || 'unassigned';
     if(document.activeElement!==$('priority')) $('priority').value=r.priority || 'normal';
     for (const b of document.querySelectorAll('[data-op]')) {
-      b.hidden=advice || (b.id!=='accept' && (owner() || (b.dataset.op==='fuji' && !git())));
+      const fuji=b.dataset.op==='fuji';
+      b.hidden=advice || (b.id!=='accept' && (owner() || (fuji && (!git() || !(r.can_request_fuji || state.cloud)))));
+      if(fuji && state.cloud && !state.demo) b.title='Confirm ALERT-PATH with the owner first. Other findings cannot use Fuji.';
     }
   }
 
@@ -389,7 +482,7 @@ function startBoard(api) {
     text('start-title',git()?'Review a repository':'Check Web3 activity');
     text('start-hint',git() ? state.demo?
       'Try a code review with sample data. The repository won’t be downloaded.':
-      'Load a public GitHub project to inspect findings and test proposed fixes.':
+      'Load a public GitHub repository or choose Local project to check the bundled example offline.':
       'Choose a Solidity file or a Fuji transaction. You can also try a recorded example.');
     show('demo',state.demo);
     text('role',owner()?'':state.cloud?'Remote reviewer':'Reviewer');
@@ -437,6 +530,11 @@ function startBoard(api) {
     dirty=true;send('draft',{text:drafts[tab]});
   };
   $('load').onclick=()=>send('load',source());
+  $('local-project').onclick=()=>{
+    resetConsent();
+    $('permission').checked=false;
+    send('run',{mode:'local_project',text:drafts[tab]});
+  };
   $('run').onclick=()=>send('run',git()?{...source(),rev:current().rev,text:drafts[tab],mode:'github'}:
     {mode:$('mode').value,text:drafts[tab],tx:$('tx').value.trim()});
   $('recorded').onclick=()=>send('run',{mode:'recorded',text:drafts[tab]});
@@ -459,5 +557,5 @@ function startBoard(api) {
   setInterval(poll,200);
 }
 
-if(typeof module!=='undefined' && module.exports) module.exports={merge,serial,voiceDraft,readyToRun,eventState,boardView,comparisonIds,needsFuji};
+if(typeof module!=='undefined' && module.exports) module.exports={merge,serial,voiceDraft,readyToRun,eventState,boardView,comparisonIds,needsFuji,decisionScore,linkReport,checkReport};
 if(typeof window!=='undefined') window.addEventListener('pywebviewready',()=>startBoard(window.pywebview.api),{once:true});

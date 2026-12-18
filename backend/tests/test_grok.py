@@ -77,6 +77,14 @@ def card(monkeypatch):
     return Card()
 
 
+def test_preview_explains_project_file_rejection_before_generic_paste_guidance(card):
+    result = card.execute("preview", text="Review demo_project/alerts.py")
+    assert result["code"] == "needs_review"
+    assert "file names" in result["data"]["message"]
+    assert "alerts.py" not in result["data"]["message"]
+    assert not card.posts
+
+
 def test_only_the_previewed_projection_reaches_both_roles(card):
     finding = card.base["id"]
     task = "Проверь журнал 🔎"

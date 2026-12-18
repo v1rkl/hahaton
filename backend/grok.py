@@ -62,13 +62,15 @@ def _sensitive(text: str) -> bool:
 
 
 def safe_payload(fact: dict, summary: dict, text: str, filenames: Iterable[str]) -> dict:
-    if not isinstance(text, str) or len(text) > 300 or _sensitive(text) or _PASTE.search(text):
+    if not isinstance(text, str) or len(text) > 300 or _sensitive(text):
         raise GrokError(
             "needs_review", "Enter a plain question of up to 300 characters without secrets."
         )
     question = text.casefold()
     if any(path.rsplit("/", 1)[-1].casefold() in question for path in filenames):
         raise GrokError("needs_review", "Remove project file names from the question.")
+    if _PASTE.search(text):
+        raise GrokError("needs_review", "Enter a plain question of up to 300 characters without secrets.")
     # All fields other than text come from the private scan, never the received card.
     rule = fact["rule"]
     if rule not in ("LOG-DATA", "ALERT-PATH", "CONFIG", "LOG-SAMPLE"):

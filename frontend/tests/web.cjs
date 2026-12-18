@@ -712,6 +712,10 @@ test('local dashboard with the real Engine', async t => {
       await choose(page, {...file, name:'New.sol'});
       await page.waitForSelector('#run:enabled');
       assert.match(await page.innerText('#filename'), /New/);
+      await page.route('**/api/dispatch', route => route.fulfill({json:{ok:false,code:'busy'}}), {times:1});
+      await choose(page, {...file,name:'Empty.sol',buffer:Buffer.alloc(0)});
+      await page.locator('#notice',{hasText:'256 KiB'}).waitFor();
+      assert.ok(await page.isDisabled('#run'), 'A failed discard cannot reactivate the old file');
     }
     const file = name => ({name, mimeType:'text/plain', buffer:Buffer.from('contract Broken {')});
     await choose(page, {...file('Existing.sol'),buffer:Buffer.from('contract Existing {}')});

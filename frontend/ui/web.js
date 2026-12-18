@@ -8,6 +8,7 @@
   const key = 'aegis.session';
   let token, routeVersion = 0, navigate, connecting = false, failure = '';
   let snapshot, preview, selection = 0, pendingFile = '';
+  let rejectedGeneration = null;
   try { token = sessionStorage.getItem(key); } catch { /* In-memory session only */ }
 
   // Set up the web controls once. Only the native shell has a reviewer window.
@@ -305,6 +306,7 @@
       $('mode').value === 'solidity' && generation === snapshot.tabs.web3.generation;
     input.value = '';
     const reject = async message => {
+      rejectedGeneration = generation;
       if (snapshot.tabs.web3.filename) await send('discard',{generation});
       if (version === routeVersion && request === selection) notify(message);
     };
@@ -351,6 +353,10 @@
     if ($('run').lastChild.textContent !== action) $('run').lastChild.textContent = action;
     const badUrl = git && url && !validRepository(url);
     const badTx = !git && $('mode').value === 'fuji' && tx && !/^0x[\da-fA-F]{64}$/.test(tx);
+    if (!git && $('mode').value === 'solidity' && t.generation === rejectedGeneration) {
+      $('run').disabled = true;
+      $('filename').textContent = 'Select a valid .sol file to continue.';
+    }
     if (badUrl) $('load').disabled = true;
     if (badTx) $('run').disabled = true;
     const error = badUrl ? 'Use https://github.com/owner/project or a link ending in /tree/branch.' :

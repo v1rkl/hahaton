@@ -162,6 +162,8 @@
     if (token) headers['X-Aegis-Session'] = token;
     const response = await fetch('/api/' + name, {
       method:'POST', headers, body:JSON.stringify(data), mode:'same-origin', redirect:'error',
+      // WebKit sends Origin: null on POST under the page's no-referrer policy.
+      referrerPolicy:'same-origin',
       signal:AbortSignal.timeout(15000)
     }).catch(error => {
       if (!snapshot) { failure = 'offline'; updateShell(); }

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BOARD_HASH' 'unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>AEGIS</title>
+  <style>/* STYLE */</style>
+</head>
+<body class="connecting">
+  <svg class="symbols" aria-hidden="true" width="0" height="0">
+    <defs>
+      <symbol id="repo-icon" viewBox="0 0 24 24"><path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20M9 3v7l2.5-2 2.5 2V3"/></symbol>
+      <symbol id="box-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></symbol>
+      <symbol id="arrow-icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="file-icon" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2ZM13 2v6h6M9 13h6m-6 4h4"/></symbol>
+      <symbol id="shield-icon" viewBox="0 0 24 24"><path d="M12 2c2 2 6 3.5 9 4.5 0 8-2.5 12-9 15.5C5.5 18.5 3 14.5 3 6.5 6 5.5 10 4 12 2Zm-4 10 2.5 2.5 5.5-6"/></symbol>
+      <symbol id="code-icon" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/></symbol>
+      <symbol id="history-icon" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 2 8m7-11v5l3 2"/></symbol>
+      <symbol id="list-icon" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></symbol>
+      <symbol id="check-icon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+      <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M3 5v6h6m12 8v-6h-6M3 11a9 9 0 0 1 16-5m2 7a9 9 0 0 1-16 5"/></symbol>
+    </defs>
+  </svg>
+  <header>
+    <h1 class="brand">
+      <svg viewBox="0 0 44 34" width="36" height="28" aria-hidden="true">
+        <path d="M0 33 16.4 1h11L11 33Z" fill="#1641fb"/>
+        <path d="M16.4 1h11L44 33H33Z" fill="#0024c7"/>
+        <path d="M16.4 1h11L22 12Z" fill="#628aff"/>
+        <path d="M4.6 24h11L11 33H0Z" fill="#638bff"/>
+        <path d="M28.5 24h11L44 33H33Z" fill="#1544ff"/>
+      </svg>AEGIS
+    </h1>
+    <nav aria-label="Workspace"><button id="github" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#repo-icon"/></svg>GitHub</button><button id="web3" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#box-icon"/></svg>Web3</button></nav>
+    <span id="demo" hidden title="This session uses sample data"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-6 0v7l-6 9q-.5 2 2 2h12q2.5 0 2-2l-6-9V3M7 15h10"/></svg>TEST DATA</span>
+    <span id="role"></span>
+    <div class="actions owner">
+      <button id="share" title="Open a local reviewer window">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2m3-14v8m-4-4h8"/></svg>
+        Share
+      </button>
+      <button id="invite" title="Invite a second laptop with LiveKit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6m-5-3 2-2a5.65 5.65 0 0 1 8 8l-2 2m-4 4-2 2a5.65 5.65 0 0 1-8-8l2-2"/></svg>Invite</button>
+    </div>
+  </header>
+  <main>
+    <section class="setup owner" aria-label="Check setup">
+      <div class="intro">
+        <h2 id="start-title">Review a repository</h2>
+        <p id="start-hint"></p>
+      </div>
+      <div id="git-fields">
+        <label class="field" for="url">Repository<span class="initial"> URL</span></label>
+        <div class="input-shell repo">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#repo-icon"/></svg>
+          <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repository" aria-label="GitHub repository URL">
+        </div>
+        <label class="tick permission"><input id="permission" type="checkbox"><span>I have permission<span class="initial"> to review this repository</span></span></label>
+      </div>
+      <div id="chain-fields" hidden>
+        <label class="field" for="mode">Web3 input</label>
+        <div class="chain-source">
+          <select id="mode"><option value="solidity">Solidity file</option><option value="fuji">Fuji transaction</option></select>
+          <button id="choose"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#file-icon"/></svg>Choose .sol</button>
+          <span id="filename">One file up to 256 KiB</span>
+          <input id="tx" type="text" spellcheck="false" placeholder="0x… transaction hash" aria-label="Fuji transaction hash">
+        </div>
+      </div>
+      <label for="task" class="field task-label">Task<span class="initial"> (optional)</span></label>
+      <div class="input-shell task">
+        <input id="task" type="text" maxlength="2000" autocomplete="off" placeholder="What should the agents check?">
+        <button id="mic" aria-label="Dictate task in English with Mazed" title="Dictate in English with Mazed">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg>
+          English · Mazed
+        </button>
+      </div>
+      <div id="start-actions">
+        <button id="load"><span id="load-label">Load repository</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg></button>
+        <div id="run-actions">
+          <button id="local-project" hidden title="Scan the bundled demo_project/ without downloading a repository">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3ZM3 10h18"/></svg>
+            Local project
+          </button>
+          <button id="run" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5a1 1 0 0 1 1.5-.9l13 7.5a1 1 0 0 1 0 1.8l-13 7.5a1 1 0 0 1-1.5-.9Z" fill="currentColor" stroke="none"/></svg>Run</button>
+        </div>
+        <button id="recorded">Run recorded Fuji</button>
+        <span class="reassurance"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-icon"/></svg>Source files stay unchanged</span>
+      </div>
+    </section>
+    <svg id="blueprint" viewBox="0 0 560 460" fill="none" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="56" height="32" patternUnits="userSpaceOnUse">
+          <path d="M0 0 56 32M0 32 56 0" stroke="#dee8fc" stroke-width=".8"/>
+          <circle cx="28" cy="16" r="1.25" fill="#acc1f5"/>
+        </pattern>
+        <path id="plate" d="M-126-7-13-72Q0-79 13-72L126-7Q139 0 126 7L13 72Q0 79-13 72L-126 7Q-139 0-126-7Z"/>
+        <path id="edge" d="M-132.5 0Q-132.5 4-126 7L-13 72Q0 79 13 72L126 7Q132.5 4 132.5 0V12Q132.5 16 126 19L13 84Q0 91-13 84L-126 19Q-132.5 16-132.5 12Z"/>
+        <g id="node" stroke="#6087fd" stroke-width="2.8" stroke-linejoin="round">
+          <use href="#edge" fill="#d5e3ff"/>
+          <use href="#plate" fill="white"/>
+        </g>
+        <g id="junction">
+          <ellipse rx="7" ry="4" fill="white" stroke="#315ff4" stroke-width="1.5"/>
+          <ellipse rx="3" ry="1.7" fill="#315ff4"/>
+        </g>
+        <g id="cross" stroke="#87a6ed" stroke-width="1.3"><path d="M-4 0H4M0-4V4"/></g>
+      </defs>
+      <rect x="0" y="0" width="560" height="460" fill="url(#grid)"/>
+      <g stroke="#91adf7" stroke-width="1.15" stroke-dasharray="4 5">
+        <path d="m49 288 231 132 231-132-231-132ZM49 288V144L280 12l231 132v144M280 12v62M49 144l231 132 231-132M280 276v144"/>
+        <path d="M147.5 164v122m265-122v122M280 85v96"/>
+      </g>
+      <g stroke="#4774fc" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M91 158v42l84 48M469 139v49l-84 48M103 320l46-26 57 32M457 320l-46-26-57 32"/>
+        <path d="m91 200-42 24m420-36 42 24M185 335l-42 24v24m232-48 42 24v24"/>
+      </g>
+      <use href="#junction" x="49" y="224"/><use href="#junction" x="511" y="212"/>
+      <use href="#junction" x="143" y="383"/><use href="#junction" x="417" y="383"/>
+      <use href="#cross" x="137" y="81"/><use href="#cross" x="417" y="77"/>
+      <use href="#cross" x="280" y="420"/><use href="#cross" x="49" y="288"/><use href="#cross" x="511" y="288"/>
+      <g transform="translate(280 286)" stroke="#668af8" stroke-width="1.4">
+        <use href="#edge" fill="#c1d4ff"/>
+        <use href="#plate" fill="#f3f7ff"/>
+        <use href="#plate" transform="scale(.84)" fill="#e1ebff" stroke-dasharray="3 4"/>
+        <path d="M74 43v11m8-16v11m8-15v11m8-16v11m8-16v11" stroke="#4167d9"/>
+      </g>
+      <g transform="translate(280 226)" stroke="#416cfa" stroke-width="1.4">
+        <use href="#edge" fill="#98b9ff"/>
+        <use href="#plate" fill="#d6e5ff" fill-opacity=".92"/>
+        <use href="#plate" transform="scale(.86)" fill="#c6d9ff" stroke-dasharray="3 4"/>
+        <path d="m-109 23 23 13m-16-9 5 3" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <g stroke="#7398ff" stroke-width="1.45" stroke-dasharray="3 5">
+        <path d="M162 169v122m236-122v122M280 241v121M234 218v115m92-115v115"/>
+      </g>
+      <g id="tile" transform="translate(280 163)">
+        <use href="#edge"  fill="#1035ce" stroke="#0f35cc" stroke-width="1.5"/>
+        <use href="#plate" fill="#2455fc" stroke="#123ee2" stroke-width="1.6"/>
+        <use href="#plate" transform="scale(.91)" stroke="#86a8ff" stroke-width="1.3"/>
+        <path d="m-98 31 16 9m6 3 6 3" stroke="#94bdff" stroke-width="3" stroke-linecap="round"/>
+        <g transform="matrix(1 .57 -1 .57 0 -3) rotate(-17)">
+          <path fill="white" d="M0-42Q15-33 36-32V-12Q36 26 0 47Q-36 26-36-12V-32Q-15-33 0-42"/>
+          <path d="m-16-2 12 12 21-24" stroke="#2455fc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+      <g stroke="#2551eb" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round">
+        <g transform="translate(91 148)">
+          <use href="#node" transform="scale(.34)"/>
+          <g transform="matrix(1 .57 -1 .57 0 0) rotate(-17)">
+            <path d="M-10-11v21m20-20v6q0 7-8 7h-5q-7 0-7 7"/>
+            <circle cx="-10" cy="-13" r="4" fill="white"/><circle cx="-10" cy="13" r="4" fill="white"/><circle cx="10" cy="-12" r="4" fill="white"/>
+          </g>
+        </g>
+        <g transform="translate(469 129)">
+          <use href="#node" transform="scale(.34)"/>
+          <path transform="matrix(1 .57 -1 .57 0 0) rotate(-17)" d="m-11-9-9 9 9 9m22-18 9 9-9 9m-8-24-6 30"/>
+        </g>
+        <g transform="translate(103 319)">
+          <use href="#node" transform="scale(.31)"/>
+          <path transform="matrix(1 .57 -1 .57 0 0) rotate(-17)" d="M-12-15H5l7 7v23h-24ZM4-15v8h8M-5 0h10M-5 7h7"/>
+        </g>
+        <g transform="translate(457 319)">
+          <use href="#node" transform="scale(.31)"/>
+          <path transform="matrix(1 .57 -1 .57 0 0) rotate(-17)" d="m-14-1 10 11 19-21"/>
+        </g>
+      </g>
+    </svg>
+    <section class="scope" aria-label="Scope">
+      <div id="status" role="status">Connecting to Python…</div>
+      <span id="operation" role="status" hidden></span>
+      <div id="revision"></div><div id="coverage"></div>
+      <details id="skips" hidden><summary id="skipped-count"></summary><div id="skipped"></div></details>
+      <button id="stop" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></svg>Stop</button>
+    </section>
+    <div id="input-warning" class="owner" role="status" hidden></div>
+    <div id="notice" role="alert" hidden></div>
+    <section id="chain-result" hidden aria-label="Web3 result"></section>
+    <div class="workspace">
+      <section class="findings">
+        <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#list-icon"/></svg>Findings <span id="count"></span></h2>
+        <p class="hint" id="list-hint"></p><div id="findings"></div>
+        <p id="switch-note" class="owner" hidden>Switching findings clears this proposal and its approval.</p>
+      </section>
+      <section class="evidence">
+        <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Evidence</h2>
+        <div id="empty">
+          <svg viewBox="0 0 240 120" aria-hidden="true">
+            <g stroke="#adbfed" stroke-dasharray="2 4" fill="none"><path d="M0 60H240M120 0V120"/><circle cx="120" cy="60" r="50"/></g>
+            <g fill="none" stroke="#1541f6" stroke-width="2">
+              <path d="M12 60H91m58 0h78l-6-6m6 6-6 6M94 51v18m6-25v32m6-39v46m7-53v60m7-66v72m7-66v60m7-53v46m6-39v32m6-25v18"/>
+              <circle cx="12" cy="60" r="4" fill="white"/>
+            </g>
+          </svg>
+          <h3 id="empty-title">Review workspace</h3><p id="empty-message"></p>
+        </div>
+        <article id="evidence" hidden>
+          <div class="titleline"><h3 id="rule"></h3><span id="path"></span></div>
+          <p id="message"></p>
+          <div id="source-wrap"><h4>Source line</h4><div class="code-line"><span id="line" aria-hidden="true"></span><pre id="source"></pre></div></div>
+          <p id="recommend"></p>
+          <section id="analysis-tools" class="owner">
+            <div class="actions">
+              <button id="preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>Preview for Grok</button>
+              <button id="local" title="Propose an offline fix using a local rule"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Local rule</button>
+            </div>
+            <details id="consent-pane" hidden>
+              <summary>Review fields for Grok</summary><pre id="safe"></pre>
+              <label class="tick"><input id="consent" type="checkbox"> I agree to send these fields to Grok</label>
+              <div class="actions"><button id="analyze">Analyze</button><button id="propose">Propose fix</button></div>
+            </details>
+          </section>
+          <p id="analysis"></p>
+          <div id="proposal-wrap" hidden><h4 id="provider"></h4><pre id="diff"></pre></div>
+          <div id="link-report"></div>
+          <div id="test-report" role="status"></div>
+          <div id="decisions" hidden></div>
+          <div class="actions owner">
+            <button id="recheck" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#refresh-icon"/></svg>Recheck</button>
+            <button id="link">Test with this project</button>
+            <button id="export"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Export .diff</button>
+          </div>
+        </article>
+      </section>
+      <aside>
+        <section class="agents"><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#history-icon"/></svg>Agent history</h2><div id="events" tabindex="0" aria-label="Agent activity"></div></section>
+        <section id="review">
+          <div class="titleline"><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-icon"/></svg>Review</h2><span id="presence"></span></div>
+          <div id="review-state" role="status"></div><p id="review-hint"></p>
+          <div id="review-tools" hidden>
+            <label>Assigned to<select id="assign"><option value="unassigned">Unassigned</option><option value="owner">Owner</option><option value="reviewer">Reviewer</option></select></label>
+            <label>Priority<select id="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></label>
+            <div class="actions"><button data-op="changes">Ask for changes</button><button data-op="retest">Retest</button><button data-op="fuji">Check Fuji</button><button data-op="accept" class="primary" id="accept"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#check-icon"/></svg>Accept</button></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script>/* SCRIPT */</script>
+</body>
+</html>

@@ -48,6 +48,7 @@ _ADVICE = {
     "ALERT-PATH": "Check the v1 recipient path manually. Only v2 can be edited here.",
     "CONFIG": "Review production debug settings and choose a suitable log level.",
     "LOG-SAMPLE": "Check the recorded decision against the recipient. Keep the audit log intact.",
+    "SOL-AUDIT": "Check modifiers and inheritance for events before adding an audit event.",
 }
 
 

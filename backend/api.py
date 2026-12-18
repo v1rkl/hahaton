@@ -8,7 +8,7 @@ from threading import Event, Lock
 
 import httpx
 
-from . import github, grok, source, verify, voice
+from . import fuji, github, grok, solidity, source, verify, voice
 
 _ROLES = {
     "preview": "Analyst",
@@ -17,6 +17,14 @@ _ROLES = {
     "recheck": "Verifier",
     "export": "Verifier",
 }
+
+
+@dataclass(frozen=True)
+class _Web3:
+    """Last successful Web3 revision, independent of the GitHub review."""
+
+    rev: str
+    summary: dict
 
 
 @dataclass
@@ -128,6 +136,7 @@ class Engine:
         self._projects: dict[str, github.Project] = {}
         self._spans: dict[str, dict[str, source.Span]] = {}
         self._review: _Review | None = None
+        self._web3: _Web3 | None = None
 
     async def execute(
         self, action: str, payload: dict, emit: Callable[[dict], None], cancel: Event
@@ -137,11 +146,16 @@ class Engine:
         if cancel.is_set():
             return _failure("cancelled", rev, "Операция отменена.")
         mode = payload.get("mode")
-        if action == "link" or (action == "run" and mode not in ("github", "local_project")):
+        web3 = action == "run" and mode in ("solidity", "recorded")
+        if action == "link" or (
+            action == "run" and not web3 and mode not in ("github", "local_project")
+        ):
             return _failure("unavailable", rev, "Действие пока недоступно.")
         if action not in ("load", "run", "dictate") and action not in _ROLES:
             return _failure("unsupported", rev, "Неизвестное действие.")
-        if action != "dictate" and payload["tab"] != "github":
+        if web3 and payload["tab"] != "web3":
+            return _failure("needs_review", rev, "Выберите вкладку Web3.")
+        if not web3 and action != "dictate" and payload["tab"] != "github":
             return _failure("needs_review", rev, "Выберите вкладку GitHub.")
 
         # A previous worker may still be unwinding when the next operation starts.
@@ -156,6 +170,8 @@ class Engine:
             return cancel.is_set() or self._current_operation is not token
 
         try:
+            if web3:
+                return await self._run_web3(payload, emit, cancelled)
             if action in _ROLES:
                 return await self._card(action, payload, emit, cancelled)
             if action == "dictate":
@@ -212,6 +228,49 @@ class Engine:
                 self._spans[mode] = result.spans
                 self._review = _Review(payload["run_id"], project, result)
         return {"ok": True, "code": "done", "rev": project.rev, "data": data}
+
+    async def _run_web3(self, payload: dict, emit: Callable, cancelled: github.Cancelled) -> dict:
+        recorded = payload["mode"] == "recorded"
+        event = {
+            "agent": "Web3",
+            "action": "interpret" if recorded else "parse",
+            "target": "Recorded Fuji" if recorded else "Solidity",
+            "total": 1,
+        }
+        emit(event | {"status": "running", "done": 0})
+        if cancelled():
+            raise source.ScanCancelled
+        try:
+            if recorded:
+                rev = fuji.TX
+                result = source.Scan(await asyncio.to_thread(fuji.recorded), [])
+            else:
+                rev, result = await asyncio.to_thread(
+                    solidity.scan, payload.get("name"), payload.get("body"), cancelled
+                )
+        except (ValueError, OSError):
+            if cancelled():
+                raise source.ScanCancelled
+            message = (
+                "Проверьте сохранённую запись Fuji."
+                if recorded
+                else "Проверьте синтаксис и формат .sol (UTF-8, до 256 КиБ)."
+            )
+            return _failure("needs_review", payload["rev"], message)
+
+        if cancelled():
+            raise source.ScanCancelled
+        emit(event | {"status": "done", "done": 1})
+        data = {
+            "facts": result.facts,
+            "summary": deepcopy(result.summary),
+            "skipped": result.skipped,
+        }
+        with self._lock:
+            if cancelled():
+                raise source.ScanCancelled
+            self._web3 = _Web3(rev, result.summary)
+        return {"ok": True, "code": "done", "rev": rev, "data": data}
 
     async def _card(
         self, action: str, payload: dict, emit: Callable, cancelled: github.Cancelled

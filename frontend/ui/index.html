@@ -10,18 +10,39 @@
 <body class="connecting">
   <svg class="symbols" aria-hidden="true" width="0" height="0">
     <defs>
-      <symbol id="repo-icon" viewBox="0 0 24 24"><path d="M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3ZM4 18.5A2.5 2.5 0 0 1 6.5 16H20M9 3v7l2.5-2 2.5 2V3"/></symbol>
-      <symbol id="box-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></symbol>
-      <symbol id="arrow-icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
-      <symbol id="file-icon" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2ZM13 2v6h6M9 13h6m-6 4h4"/></symbol>
-      <symbol id="shield-icon" viewBox="0 0 24 24"><path d="M12 2c2 2 6 3.5 9 4.5 0 8-2.5 12-9 15.5C5.5 18.5 3 14.5 3 6.5 6 5.5 10 4 12 2Zm-4 10 2.5 2.5 5.5-6"/></symbol>
-      <symbol id="code-icon" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/></symbol>
-      <symbol id="history-icon" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 2 8m7-11v5l3 2"/></symbol>
-      <symbol id="list-icon" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></symbol>
-      <symbol id="check-icon" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
-      <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M3 5v6h6m12 8v-6h-6M3 11a9 9 0 0 1 16-5m2 7a9 9 0 0 1-16 5"/></symbol>
+      <!-- Lucide 1.8.0, see frontend/LUCIDE-LICENSE.txt -->
+      <symbol id="repo-icon" viewBox="0 0 24 24"><path d="M10 2v8l3-3 3 3V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></symbol>
+      <symbol id="box-icon" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+      <symbol id="arrow-icon" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+      <symbol id="file-icon" viewBox="0 0 24 24"><path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m5 16-3 3 3 3"/><path d="m9 22 3-3-3-3"/></symbol>
+      <symbol id="shield-icon" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="code-icon" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+      <symbol id="history-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+      <symbol id="list-icon" viewBox="0 0 24 24"><path d="M2 5h20"/><path d="M6 12h12"/><path d="M9 19h6"/></symbol>
+      <symbol id="check-icon" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+      <symbol id="help-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+      <symbol id="close-icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="home-icon" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="down-icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="sliders-icon" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+      <symbol id="folder-icon" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+      <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+      <symbol id="play-icon" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+      <symbol id="preview-icon" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="link-icon" viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></symbol>
+      <symbol id="share-icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></symbol>
+      <symbol id="invite-icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+      <symbol id="mic-icon" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+      <symbol id="audit-icon" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+      <symbol id="stop-icon" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+      <symbol id="demo-icon" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+      <symbol id="guide-icon" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+      <symbol id="wand-icon" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></symbol>
     </defs>
   </svg>
+  <div id="feedback" role="status" hidden></div>
+  <!-- WEB HOME -->
   <header>
     <h1 class="brand">
       <svg viewBox="0 0 44 34" width="36" height="28" aria-hidden="true">
@@ -33,14 +54,14 @@
       </svg>AEGIS
     </h1>
     <nav aria-label="Workspace"><button id="github" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#repo-icon"/></svg>GitHub</button><button id="web3" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#box-icon"/></svg>Web3</button></nav>
-    <span id="demo" hidden title="This session uses sample data"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-6 0v7l-6 9q-.5 2 2 2h12q2.5 0 2-2l-6-9V3M7 15h10"/></svg>TEST DATA</span>
+    <span id="demo" hidden title="This session uses sample data"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#demo-icon"/></svg>TEST DATA</span>
     <span id="role"></span>
     <div class="actions owner">
       <button id="share" title="Open a local reviewer window">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2m3-14v8m-4-4h8"/></svg>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#share-icon"/></svg>
         Share
       </button>
-      <button id="invite" title="Invite a second laptop with LiveKit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6m-5-3 2-2a5.65 5.65 0 0 1 8 8l-2 2m-4 4-2 2a5.65 5.65 0 0 1-8-8l2-2"/></svg>Invite</button>
+      <button id="invite" title="Invite a second laptop with LiveKit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#invite-icon"/></svg>Invite</button>
     </div>
   </header>
   <main>
@@ -70,7 +91,7 @@
       <div class="input-shell task">
         <input id="task" type="text" maxlength="2000" autocomplete="off" placeholder="What should the agents check?">
         <button id="mic" aria-label="Dictate task in English with Mazed" title="Dictate in English with Mazed">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#mic-icon"/></svg>
           <span class="mic-label">English · Mazed</span>
         </button>
       </div>
@@ -78,12 +99,12 @@
         <button id="load"><span id="load-label">Load repository</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow-icon"/></svg></button>
         <div id="run-actions">
           <button id="local-project" hidden title="Scan the bundled demo_project/ without downloading a repository">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3ZM3 10h18"/></svg>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#folder-icon"/></svg>
             Local project
           </button>
-          <button id="run" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5a1 1 0 0 1 1.5-.9l13 7.5a1 1 0 0 1 0 1.8l-13 7.5a1 1 0 0 1-1.5-.9Z" fill="currentColor" stroke="none"/></svg>Run</button>
+          <button id="run" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#play-icon"/></svg>Run</button>
         </div>
-        <button id="recorded">Run recorded Fuji</button>
+        <button id="recorded"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#history-icon"/></svg>Run recorded Fuji</button>
         <span class="reassurance"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-icon"/></svg>Source files stay unchanged</span>
       </div>
     </section>
@@ -184,7 +205,7 @@
       <span id="operation" role="status" hidden></span>
       <div id="revision"></div><div id="coverage"></div>
       <details id="skips" hidden><summary id="skipped-count"></summary><div id="skipped"></div></details>
-      <button id="stop" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></svg>Stop</button>
+      <button id="stop" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#stop-icon"/></svg>Stop</button>
     </section>
     <div id="input-warning" class="owner" role="status" hidden></div>
     <div id="notice" role="alert" hidden></div>
@@ -192,12 +213,15 @@
     <div class="workspace">
       <section class="findings">
         <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#list-icon"/></svg>Findings <span id="count"></span></h2>
+        <p id="priority-note" hidden>Estimated priority by rule</p>
         <p class="hint" id="list-hint"></p><div id="findings"></div>
         <p id="switch-note" class="owner" hidden>Switching findings clears this proposal and its approval.</p>
       </section>
       <section class="evidence">
         <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Evidence</h2>
         <div id="empty">
+          <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 id="scan-label"></h3>
           <svg viewBox="0 0 240 120" aria-hidden="true">
             <g stroke="#adbfed" stroke-dasharray="2 4" fill="none"><path d="M0 60H240M120 0V120"/><circle cx="120" cy="60" r="50"/></g>
             <g fill="none" stroke="#1541f6" stroke-width="2">
@@ -219,13 +243,13 @@
           </div>
           <section id="analysis-tools" class="owner">
             <div class="actions">
-              <button id="preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>Preview for Grok</button>
-              <button id="local" title="Propose an offline fix using a local rule"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#code-icon"/></svg>Local rule</button>
+              <button id="preview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#preview-icon"/></svg>Preview for Grok</button>
+              <button id="local" title="Propose an offline fix using a local rule"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#wand-icon"/></svg>Local rule</button>
             </div>
             <details id="consent-pane" hidden>
               <summary>Review fields for Grok</summary><pre id="safe"></pre>
               <label class="tick"><input id="consent" type="checkbox"> I agree to send these fields to Grok</label>
-              <div class="actions"><button id="analyze">Analyze</button><button id="propose">Propose fix</button></div>
+              <div class="actions"><button id="analyze"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#audit-icon"/></svg>Analyze</button><button id="propose"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#wand-icon"/></svg>Propose fix</button></div>
             </details>
           </section>
           <p id="analysis"></p>
@@ -235,13 +259,13 @@
           <div id="decisions" hidden></div>
           <div class="actions owner">
             <button id="recheck" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#refresh-icon"/></svg>Recheck</button>
-            <button id="link">Test with this project</button>
-            <button id="export"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Export .diff</button>
+            <button id="link"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#link-icon"/></svg>Test with this project</button>
+            <button id="export"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#download-icon"/><use class="exported" href="#check-icon"/></svg>Export .diff</button>
           </div>
         </article>
       </section>
       <aside>
-        <section class="agents"><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#history-icon"/></svg>Agent history</h2><div id="events" tabindex="0" aria-label="Agent activity"></div></section>
+        <section class="agents"><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#history-icon"/></svg>Agent history</h2><div id="events" role="region" tabindex="0" aria-label="Agent activity"></div></section>
         <section id="review">
           <div class="titleline"><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-icon"/></svg>Review</h2><span id="presence"></span></div>
           <div id="review-state" role="status"></div><p id="review-hint"></p>

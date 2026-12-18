@@ -163,7 +163,7 @@ def _dispatch(s, action, name, args):
         s.disconnect_review()
         return _start(s, name, action, {"previous": previous})
     if action == "choose":
-        return _start(s, name, action, {}) if name == "web3" else "invalid"
+        return _start(s, name, action, {"choose_file": s.choose_file}) if name == "web3" else "invalid"
     if action == "dictate":
         s.set_voice(name)
         return _start(s, name, action, {})
@@ -372,13 +372,15 @@ async def _execute(s, op, payload, auto_recheck):
             patch = result["data"]["patch_bytes"]
             if not isinstance(patch, bytes) or not patch:
                 raise ValueError
+            # Bind the callback while this operation still owns the slot.
+            save_patch = s.save_patch
 
         def still_valid():
             with s.lock:
                 return s.current(op) and tab.review.key(tab) == key and _can_export(s, tab)
 
         if still_valid():
-            saved = await asyncio.to_thread(s.save_patch, patch, still_valid)
+            saved = await asyncio.to_thread(save_patch, patch, still_valid)
             with s.lock:
                 _settle(s, op, "done" if saved else "cancelled",
                         "Patch saved." if saved else "Save cancelled.")
@@ -398,7 +400,7 @@ async def _execute(s, op, payload, auto_recheck):
 
 async def _native(s, op, payload):
     if op.action == "choose":
-        file = await asyncio.to_thread(s.choose_file)
+        file = await asyncio.to_thread(payload["choose_file"])
         with s.lock:
             if not s.current(op):
                 return

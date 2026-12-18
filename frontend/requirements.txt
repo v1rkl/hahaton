@@ -1,0 +1,4 @@
+pywebview==6.2.1
+pytest==9.2.0
+livekit==1.2.1
+livekit-api==2.0.1

@@ -1,0 +1,421 @@
+"""The two-method JavaScript boundary for Engine v1 and local review."""
+import asyncio
+import math
+import re
+import uuid
+from pathlib import Path
+from weakref import WeakKeyDictionary
+
+from .session import Operation, Session, SOL_LIMIT, Tab
+
+
+# pywebview can resolve attributes by dotted name. Keep authority off the exposed object.
+_CALLERS = WeakKeyDictionary()
+_REPO = re.compile(r"https://github\.com/[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?/"
+                   r"(?!\.{1,2}/?$)[A-Za-z0-9_.-]{1,100}/?")
+_TX = re.compile(r"0x[0-9a-fA-F]{64}")
+_VERSIONED = ("run", "select", "preview", "analyze", "propose", "link", "recheck", "export")
+
+
+def _version(number, tab):
+    return type(number) is int and number == tab.generation
+
+
+def _public(data):
+    """Copy JSON values, excluding private fields and binary data at every depth."""
+    if isinstance(data, dict):
+        private = ("body", "patch_bytes", "token", "api_key", "authorization", "password", "secret")
+        return {k: _public(v) for k, v in data.items() if isinstance(k, str) and not k.startswith("_")
+                and k.lower() not in private and not isinstance(v, bytes)}
+    if isinstance(data, (tuple, list)):
+        return [_public(item) for item in data]
+    if isinstance(data, (str, bool, int)) or (isinstance(data, float) and math.isfinite(data)):
+        return data
+    return None
+
+
+def _may_review(session, caller):
+    if caller == "owner":
+        return not session.review_mode
+    return caller == session.review_mode and session.review_connected
+
+
+def _can_export(session, tab):
+    if session.review_mode and not session.review_connected:
+        return False
+    return tab.review.snapshot(tab, owner=True, authorized=False)["can_export"]
+
+
+class Bridge:
+    def __init__(self, role, session, *, cloud=False):
+        if role not in ("owner", "reviewer") or not isinstance(session, Session):
+            raise ValueError("Invalid dashboard binding.")
+        _CALLERS[self] = session, ("owner" if role == "owner" else "cloud" if cloud else "local")
+
+    def poll(self, seq):
+        s, caller = _CALLERS[self]
+        if type(seq) is not int:
+            seq = 0
+        with s.lock:
+            owner = caller == "owner"
+            tabs = {}
+            for name, tab in s.tabs.items():
+                review = tab.review.snapshot(tab, owner=owner, authorized=_may_review(s, caller))
+                tabs[name] = _public(vars(tab) | {"review": review})
+            op = s.active
+            active = op and dict(tab=op.tab, action=op.action, run_id=op.run_id)
+            return dict(seq=s.seq, events=[e.copy() for e in s.events if e["seq"] > seq],
+                        role="owner" if owner else "reviewer", demo=s.demo, active=active,
+                        review=dict(shared=bool(s.review_mode), connected=s.review_connected),
+                        voice=s.voice.copy(), tabs=tabs)
+
+    def dispatch(self, action, args):
+        s, caller = _CALLERS[self]
+        with s.lock:
+            name = args.get("tab") if isinstance(args, dict) else None
+            if name not in ("github", "web3") or not isinstance(action, str):
+                return dict(ok=False, code="invalid", run_id="")
+            if s.closed:
+                code = "unavailable"
+            elif action == "review":
+                code = _review(s, caller, name, args)
+            elif caller != "owner":
+                code = "forbidden"
+            else:
+                code = _dispatch(s, action, name, args)
+            return dict(ok=code in ("done", "started"), code=code, run_id=s.tabs[name].run_id)
+
+
+def _review(s, caller, name, args):
+    if not _may_review(s, caller):
+        return "forbidden"
+    if args.get("op") == "fuji" and name != "github":
+        return "unsupported"
+    tab = s.tabs[name]
+    code = tab.review.apply(tab, args)
+    if s.active and s.active.tab == name and not s.current(s.active):
+        s.stop()
+    return code
+
+
+def _dispatch(s, action, name, args):
+    tab, op = s.tabs[name], s.active
+    if action in ("cancel", "draft", "switch"):
+        if action == "cancel" or (op and op.action == "dictate"):
+            s.stop()
+        s.set_voice(name)
+        if action == "draft":
+            if s.active and op.tab == name and op.action in ("preview", "analyze", "propose"):
+                s.stop()
+            if tab.preview is not None and args.get("text") != tab._preview_text:
+                if s.active and s.active.tab == name:
+                    s.stop()
+                tab.clear_preview()
+                tab.generation += 1
+        return "done"
+    if op:
+        return "busy"
+    if action in _VERSIONED and not _version(args.get("generation"), tab):
+        return "stale"
+    if action in ("invite", "share"):
+        if s.review_connected:
+            return "busy"
+        previous = s.review_mode
+        s.review_mode = "cloud" if action == "invite" else "local"
+        s.disconnect_review()
+        return _start(s, name, action, {"previous": previous})
+    if action == "choose":
+        return _start(s, name, action, {}) if name == "web3" else "invalid"
+    if action == "dictate":
+        s.set_voice(name)
+        return _start(s, name, action, {})
+    if action == "load":
+        url = args.get("url")
+        if name != "github" or not isinstance(url, str) or not _REPO.fullmatch(url):
+            return "invalid"
+        if args.get("authorized") is not True:
+            return "declined"
+        s.tabs[name] = Tab(generation=tab.generation + 1, run_id=uuid.uuid4().hex, url=url, mode=name)
+        return _start(s, name, action, dict(url=url, authorized=True))
+    if action == "run":
+        return _run(s, name, tab, args)
+    if action in ("select", "preview", "analyze", "propose"):
+        return _finding(s, name, tab, action, args)
+    if action in ("recheck", "link", "export"):
+        return _verify(s, name, tab, action, args)
+    return "unsupported"
+
+
+def _run(s, name, tab, args):
+    mode, text = args.get("mode"), args.get("text")
+    if not isinstance(text, str):
+        return "invalid"
+    payload = dict(mode=mode, text=text)
+    new = Tab(generation=tab.generation + 1, run_id=uuid.uuid4().hex, mode=mode)
+    if name == "github":
+        if mode not in ("github", "local_project") or args.get("authorized") is not True:
+            return "declined"
+        if not tab.rev or args.get("rev") != tab.rev or args.get("url") != tab.url:
+            return "stale"
+        new.url, new.rev = tab.url, tab.rev
+        new.file_count, new.partial, new.skipped = tab.file_count, tab.partial, tab.skipped
+    else:
+        if mode == "solidity" and s.solidity:
+            new.filename, body = s.solidity
+            payload.update(name=new.filename, body=body)
+        elif mode == "fuji" and isinstance(args.get("tx"), str) and _TX.fullmatch(args["tx"]):
+            payload["tx"] = args["tx"]
+        elif mode != "recorded":
+            return "invalid"
+        if mode != "solidity":
+            s.solidity = None
+        _unlink_project(s)
+    s.tabs[name] = new
+    return _start(s, name, "run", payload)
+
+
+def _unlink_project(s):
+    project = s.tabs["github"]
+    if project._link_revs:
+        project.invalidate(unlink=True)
+
+
+def _finding(s, name, tab, action, args):
+    finding = args.get("id")
+    fact = next((f for f in tab.facts if f["id"] == finding), None)
+    if not fact:
+        return "stale"
+    if action == "select":
+        if finding != tab.selected:
+            tab.select(finding)
+        else:
+            tab.generation += 1
+        return "done"
+    if fact.get("fixable") is False:
+        return "unsupported"
+    text = args.get("text")
+    if finding != tab.selected or not isinstance(text, str):
+        return "stale"
+    payload = dict(id=finding, text=text)
+    if action == "preview":
+        tab.clear_preview()
+    elif action == "analyze" or args.get("provider") == "grok":
+        if args.get("consent") is not True:
+            return "declined"
+        if not tab.preview or tab._preview_text != text:
+            return "stale"
+        payload["consent"] = True
+        if action == "analyze":
+            tab.analysis = None
+        elif not tab.analysis:
+            return "stale"
+    if action == "propose":
+        provider = args.get("provider")
+        if provider not in ("local", "grok"):
+            return "unsupported"
+        tab.invalidate(unlink=True)
+        tab.provider, tab.proposal = "", None
+        payload = dict(id=finding, provider=provider, consent=provider == "grok")
+    return _start(s, name, action, payload)
+
+
+def _verify(s, name, tab, action, args):
+    if not tab.proposal:
+        return "forbidden"
+    web = s.tabs["web3"]
+    if tab._link_revs and tab._link_revs != (tab.rev, web.rev):
+        tab.invalidate(unlink=True)
+        return "stale"
+    payload = dict(id=tab.selected, digest=tab.proposal["digest"])
+    if action == "link":
+        if name != "github" or not _version(args.get("web3_generation"), web):
+            return "stale"
+        if (web.mode not in ("fuji", "recorded") or not web.rev
+                or web.summary.get("linkable") is not True or not tab.summary.get("fields")):
+            return "unsupported"
+        payload = dict(project_rev=tab.rev, tx_rev=web.rev)
+    if action == "export":
+        if not _can_export(s, tab):
+            return "forbidden"
+    else:
+        tab.invalidate(unlink=action == "link")
+    return _start(s, name, action, payload)
+
+
+def _start(s, name, action, payload):
+    """Caller holds s.lock. Only one operation may publish to this session."""
+    tab = s.tabs[name]
+    s.number += 1
+    op = Operation(s.number, name, action, tab.run_id, tab.rev, tab.generation)
+    s.active = op
+    tab.code, tab.message = "started", ""
+    payload.update(tab=name, rev=op.rev, run_id=op.run_id)
+    asyncio.run_coroutine_threadsafe(_execute(s, op, payload), s.loop)
+    return "started"
+
+
+def _settle(s, op, code, message=""):
+    if s.current(op):
+        tab = s.tabs[op.tab]
+        tab.code, tab.message = code, message
+        tab.generation += 1
+        s.active = None
+
+
+async def _execute(s, op, payload):
+    try:
+        with s.lock:
+            if not s.current(op):
+                return
+            tab = s.tabs[op.tab]
+            key = tab.review.key(tab)
+        if op.action in ("choose", "share", "invite"):
+            await _native(s, op, payload)
+            return
+        result = await s.engine.execute(op.action, payload.copy(), lambda e: s.emit(op, e), op.cancel)
+        with s.lock:
+            if not s.current(op):
+                return
+            rev = result.get("rev")
+            if op.action != "dictate" and op.rev and rev and rev != op.rev:
+                if op.tab == "web3":
+                    _unlink_project(s)
+                _settle(s, op, "stale")
+                s.tabs[op.tab] = Tab(generation=tab.generation, code="stale",
+                                     message="Revision changed. Reload the input.")
+                return
+            if result.get("ok") is not True or result.get("code") != "done":
+                code = result.get("code")
+                if code not in ("needs_review", "cancelled", "unsupported", "declined", "unavailable"):
+                    code = "error"
+                message = result.get("data", {}).get("message")
+                _settle(s, op, code, message if isinstance(message, str) else "")
+                return
+            if op.action != "dictate" and (not isinstance(rev, str) or not rev):
+                raise ValueError
+            if op.action != "export":
+                data = _public(result["data"])
+                if op.action == "preview" and data.get("safe_payload") != result["data"].get("safe_payload"):
+                    # Consent must cover all outgoing fields. Do not silently hide one.
+                    raise ValueError
+                _apply(s, tab, op, payload, data, rev)
+                _settle(s, op, "done")
+                if op.action == "link":
+                    _verify(s, op.tab, tab, "recheck", {})
+                return
+            patch = result["data"]["patch_bytes"]
+            if not isinstance(patch, bytes) or not patch:
+                raise ValueError
+
+        def still_valid():
+            with s.lock:
+                return s.current(op) and tab.review.key(tab) == key and _can_export(s, tab)
+
+        if still_valid():
+            saved = await asyncio.to_thread(s.save_patch, patch, still_valid)
+            with s.lock:
+                _settle(s, op, "done" if saved else "cancelled",
+                        "Patch saved." if saved else "Save cancelled.")
+    except Exception:
+        # Never pass exception text, local paths or credential-bearing SDK errors to JS.
+        with s.lock:
+            message = {"choose": "Choose one .sol file of at most 256 KiB.",
+                       "export": "Could not save. Choose a new .diff filename.",
+                       "dictate": "Dictation unavailable. Type your task instead."}
+            _settle(s, op, "error", message.get(op.action, "Operation failed. Please try again."))
+    finally:
+        # Also release the slot when an Engine cancels its own task or sets its event.
+        with s.lock:
+            if s.active is op:
+                s.stop()
+
+
+async def _native(s, op, payload):
+    if op.action == "choose":
+        file = await asyncio.to_thread(s.choose_file)
+        with s.lock:
+            if not s.current(op):
+                return
+            if file is None:
+                _settle(s, op, "cancelled")
+                return
+            name, body = file
+            if (not isinstance(name, str) or Path(name).name != name or "\\" in name
+                    or Path(name).suffix.lower() != ".sol" or not isinstance(body, bytes)
+                    or len(body) > SOL_LIMIT):
+                raise ValueError
+            _unlink_project(s)
+            _settle(s, op, "done")
+            s.solidity = name, body
+            s.tabs["web3"] = Tab(generation=op.generation + 1, code="done", mode="solidity", filename=name)
+        return
+    local = op.action == "share"
+    try:
+        ok = await asyncio.to_thread(s.open_reviewer if local else s.invite)
+    except Exception:
+        ok = False
+    with s.lock:
+        if not s.current(op):
+            return
+        if not ok:
+            s.review_mode = payload["previous"]
+            s.disconnect_review()
+            _settle(s, op, "unavailable", "Could not open review." if local else
+                    "Cloud review unavailable. Check LiveKit settings and run from a terminal.")
+        else:
+            if local:
+                s.connect_review()
+            _settle(s, op, "done", "Reviewer window opened." if local else "Check your terminal for the invite.")
+
+
+def _apply(s, tab, op, payload, data, rev):
+    action = op.action
+    if not isinstance(data, dict):
+        raise ValueError
+    if action == "load":
+        tab.rev = rev
+        tab.file_count = data.get("file_count", 0)
+        tab.partial = data.get("partial") is True
+        tab.skipped = data.get("skipped", [])
+    elif action == "run":
+        facts, summary = data.get("facts", []), data.get("summary") or {}
+        if not isinstance(facts, list) or not isinstance(summary, dict):
+            raise ValueError
+        ids = [f["id"] for f in facts]
+        if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
+            raise ValueError
+        tab.rev, tab.facts, tab.summary = rev, facts, summary
+        tab.skipped = data.get("skipped", tab.skipped)
+        if ids:
+            tab.selected = ids[0]
+    elif action == "dictate":
+        if not isinstance(data["text"], str):
+            raise ValueError
+        if tab._preview_text != data["text"]:
+            tab.clear_preview()
+        s.set_voice(op.tab, data["text"])
+    elif action == "preview":
+        if data.get("safe_payload") is None:
+            raise ValueError
+        tab.preview, tab._preview_text = dict(safe_payload=data["safe_payload"]), payload["text"]
+    elif action in ("analyze", "propose"):
+        if data.get("id") != tab.selected:
+            raise ValueError
+        if action == "analyze":
+            tab.analysis = dict(id=tab.selected, reason=data["reason"], source=data.get("source", "Grok"))
+        else:
+            if not isinstance(data.get("digest"), str) or not data["digest"]:
+                raise ValueError
+            tab.proposal = {k: data[k] for k in ("id", "digest", "diff_preview", "source")}
+            tab.provider = payload["provider"]
+    elif action == "link":
+        pair = payload["project_rev"], payload["tx_rev"]
+        if pair != (tab.rev, s.tabs["web3"].rev):
+            raise ValueError
+        tab.link = {k: data[k] for k in ("indices", "expected", "actual")}
+        tab._link_revs = pair
+    elif action == "recheck":
+        if type(data.get("passed")) is not bool:
+            raise ValueError
+        tab.check = {k: data[k] for k in ("passed", "before", "after", "expected") if k in data}
+        tab.review.checked(data["passed"], tab.link is not None)
